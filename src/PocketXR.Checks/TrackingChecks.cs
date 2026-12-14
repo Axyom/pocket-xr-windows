@@ -560,6 +560,43 @@ public static class TrackingChecks
         low.Pose.Recentre(yawDeg: 0, followTilt: true);
         low.Run(0.5);
         Check.That(low.Fusion.RecentrePitchDeg == 0 && Check.Near(low.Pose.YawPitchDeg.Pitch, 10, 0.5), "a head 10 deg up keeps the horizon");
+
+        // dann1551 (14 Dec 2026): after a recentre that follows the tilt, turning the head about the world's up axis
+        // must not roll the screens. Before, the recentre's pitch was a fixed turn about one axis, so a head turned
+        // 90 degrees saw the screens leaning by the whole recentre pitch.
+        foreach (double turnDeg in new[] { 45.0, 90.0, -90.0 })
+        {
+            var tilted = new TrackingRig(pitchDeg: 25);
+            tilted.Run(2.5);
+            tilted.Pose.Recentre(yawDeg: 0, followTilt: true);
+            tilted.Run(0.5);
+            Vec3 upAxis = tilted.Accel * (1 / 9.81);
+            double rate = Math.Sign(turnDeg) * 1.0;
+            tilted.Run(Math.Abs(turnDeg) * TrackingRad, gyro: upAxis * rate);
+            tilted.Run(0.2);
+            Quat drawn = tilted.Draw();
+            Check.That(Check.Near(RollDeg(drawn), 0, 0.5), $"a {turnDeg:0} deg turn after a tilted recentre keeps the screens level ({D(RollDeg(drawn))} deg roll)");
+            Check.That(Check.Near(HeadMath.YawPitchDeg(drawn).Pitch, 0, 0.5), $"and at the recentred height ({D(HeadMath.YawPitchDeg(drawn).Pitch)})");
+            Check.That(Check.Near(Math.Abs(HeadMath.YawPitchDeg(drawn).Yaw), Math.Abs(turnDeg), 1.0), $"and turned {D(HeadMath.YawPitchDeg(drawn).Yaw)} deg");
+        }
+
+        // A head rolled to the side still rolls the screens the other way, as before.
+        var leaning = new TrackingRig(pitchDeg: 25);
+        leaning.Run(2.5);
+        leaning.Pose.Recentre(yawDeg: 0, followTilt: true);
+        leaning.Run(0.5);
+        leaning.Run(10 * TrackingRad, gyro: new Vec3(0, 0, -1));
+        leaning.Accel = Quat.AboutZ(10 * TrackingRad).Rotate(leaning.Accel);
+        leaning.Run(0.2);
+        Check.That(Check.Near(Math.Abs(RollDeg(leaning.Draw())), 10, 1.0), $"a head leaning 10 deg is still drawn leaning ({D(RollDeg(leaning.Last))})");
+    }
+
+    /// <summary>The drawn view's roll, degrees: the right axis's lean against the horizon.</summary>
+    private static double RollDeg(Quat q)
+    {
+        Vec3 r = q.Rotate(new Vec3(1, 0, 0));
+        Vec3 u = q.Rotate(new Vec3(0, 1, 0));
+        return Math.Atan2(r.Y, u.Y) * 180 / Math.PI;
     }
 
     private static void TrackingChainFollowChecks()

@@ -137,7 +137,7 @@ public sealed class HeadFusion
             {
                 long host = clock.ToHost(deviceNs: unchecked((long)s.TimestampNs), arrivedNs: (long)(arrivedS * 1e9));
                 var sample = new HeadSample(
-                    orientation: (reference.Conjugate * q).Normalized, rate: LastGyro, hostTime: (double)host / 1e9,
+                    orientation: Relative(), rate: LastGyro, hostTime: (double)host / 1e9,
                     recentres: Recentres);
                 newest = sample;
                 made = sample;
@@ -314,7 +314,35 @@ public sealed class HeadFusion
     {
         lock (gate)
         {
-            return reference.Conjugate * q;
+            return Relative();
         }
+    }
+
+    /// <summary>
+    /// The head relative to the recentre (the lock is held): its turn since the recentre, then its pitch less the pitch
+    /// the recentre took as straight ahead, about the head's own sideways axis. The recentre's pitch used to be one
+    /// fixed turn about the axis that was sideways at the recentre, so after a recentre with the head tilted a turn to
+    /// the side leant the screens (dann1551, Windows 0.4.25): 27 degrees after a 90 degree turn at 25 degrees up.
+    /// </summary>
+    private Quat Relative()
+    {
+        Quat turned = (reference.Conjugate * q).Normalized;
+        if (refPitch == 0) return turned;
+        // reference = turn * AboutX(refPitch), so turned = AboutX(-refPitch) * h with h the head after the turn alone.
+        Quat h = (Quat.AboutX(refPitch) * turned).Normalized;
+        double heading = Heading(h);
+        return (Quat.AboutY(heading) * Quat.AboutX(-refPitch) * Quat.AboutY(-heading) * h).Normalized;
+    }
+
+    /// <summary>Where [h] faces along the floor, radians; from its sideways axis when it looks nearly straight up or down.</summary>
+    private static double Heading(Quat h)
+    {
+        Vec3 f = h.Rotate(new Vec3(0, 0, -1));
+        if (Math.Abs(f.Y) >= Math.Sin(NearVerticalDeg * Math.PI / 180))
+        {
+            Vec3 r = h.Rotate(new Vec3(1, 0, 0));
+            if (Math.Sqrt(r.Z * r.Z + r.X * r.X) >= 0.2) return Math.Atan2(-r.Z, r.X);
+        }
+        return Math.Atan2(-f.X, -f.Z);
     }
 }
