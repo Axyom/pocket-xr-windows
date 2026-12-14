@@ -31,9 +31,56 @@ public static class LayoutChecks
         return Math.Atan2((double)v.Position.X, (double)(-v.Position.Z)) * 180 / Math.PI;
     }
 
+    /// <summary>Steady mode with one screen bigger (dann1551, December 2026).</summary>
+    private static void SteadyBiggerChecks(double wide)
+    {
+        const double fov = 12, canvas = 32.0 / 9;
+        double hfov = 2 * Math.Atan(Math.Tan(fov * Math.PI / 360) * canvas) * 180 / Math.PI;
+        var two = new[] { wide, wide };
+
+        // All the same size: exactly the row Steady mode drew before.
+        double each = (hfov * 0.96 - 0.6) / 2 * 0.9;
+        PanelPlacement[] before = SpaceLayout.Row(two, each, SpaceLayout.DefaultDistance, 0.6);
+        PanelPlacement[] same = SpaceLayout.SteadyRow(two, fov, canvas, 0.9, 0.6, 0, 0.7);
+        Check.That(same.Zip(before).All(p => Check.Near(p.First.YawDeg, p.Second.YawDeg, 1e-9) && Check.Near(p.First.WidthDeg, p.Second.WidthDeg, 1e-9)),
+            "steady: same size is the row as before");
+        Check.That(SpaceLayout.SteadyRow(two, fov, canvas, 1, 0.6, 1, 0.7).Length == 2 &&
+                   SpaceLayout.SteadyRow(new[] { wide }, fov, canvas, 1, 0.6, 1, 0.7).Length == 1, "steady: one screen ignores bigger");
+
+        foreach (int bigger in new[] { 1, 2 })
+        {
+            PanelPlacement[] row = SpaceLayout.SteadyRow(two, fov, canvas, 1, 0.6, bigger, 0.7);
+            PanelPlacement big = bigger == 1 ? row[0] : row[1], other = bigger == 1 ? row[1] : row[0];
+            string side = bigger == 1 ? "left" : "right";
+            Check.That(Check.Near(other.WidthDeg, big.WidthDeg * 0.7, 1e-9), $"steady: {side} bigger, the other at 70 % of its width");
+            Check.That(row[0].YawDeg > row[1].YawDeg, $"steady: {side} bigger keeps the screens' order");
+            double edges = row[0].YawDeg + row[0].WidthDeg / 2 + (-(row[1].YawDeg - row[1].WidthDeg / 2));
+            Check.That(edges <= hfov * 0.96 + 1e-9, $"steady: {side} bigger fits the picture's width ({edges:0.##} of {hfov * 0.96:0.##})");
+            Check.That(big.WidthDeg / wide <= fov * 0.96 + 1e-9, $"steady: {side} bigger fits the picture's height ({big.WidthDeg / wide:0.##})");
+            Check.That(Check.Near(row[0].YawDeg - row[0].WidthDeg / 2 - 0.6, row[1].YawDeg + row[1].WidthDeg / 2, 1e-9), $"steady: {side} bigger keeps the gap");
+            Check.That(Check.Near(row[0].YawDeg + row[0].WidthDeg / 2, -(row[1].YawDeg - row[1].WidthDeg / 2), 1e-9), $"steady: {side} bigger is centred");
+            Check.That(big.WidthDeg > before[0].WidthDeg / 0.9, $"steady: {side} bigger is bigger than the same-size screens");
+            PanelPlacement[] zoomed = SpaceLayout.SteadyRow(two, fov, canvas, 1.2, 0.6, bigger, 0.7);
+            Check.That(Check.Near(zoomed[0].WidthDeg, row[0].WidthDeg * 1.2, 1e-9), $"steady: {side} bigger grows with Size");
+        }
+
+        // Three screens, the rightmost bigger.
+        PanelPlacement[] three = SpaceLayout.SteadyRow(new[] { wide, wide, wide }, fov, canvas, 1, 0.6, 2, 0.5);
+        Check.That(three[2].WidthDeg > three[0].WidthDeg && Check.Near(three[0].WidthDeg, three[1].WidthDeg, 1e-9) &&
+                   three[0].YawDeg > three[1].YawDeg && three[1].YawDeg > three[2].YawDeg, "steady: three screens, the rightmost bigger");
+
+        // Saved and loaded, and held to their ranges.
+        var s = new SpaceSettings { SteadyBigger = 2, SteadyOtherShare = 0.55 };
+        SpaceSettings back = SpaceSettings.Decode(s.Encode());
+        Check.That(back.SteadyBigger == 2 && back.SteadyOtherShare == 0.55, "steady: bigger screen is remembered");
+        SpaceSettings held = new SpaceSettings { SteadyBigger = 7, SteadyOtherShare = 0.1 }.Clamped;
+        Check.That(held.SteadyBigger == 0 && held.SteadyOtherShare == 0.45, "steady: bigger screen settings are held to their ranges");
+    }
+
     public static void Run()
     {
         double wide = 16.0 / 9.0;
+        SteadyBiggerChecks(wide);
 
         // Moving the Space by hand keeps some of it in front (SHINEx9, December 2026: a long Ctrl+Alt drag left the
         // glasses black). Three 40 degree screens at 42, 0 and -42: the far edges are at 62 and -62.

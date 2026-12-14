@@ -347,6 +347,10 @@ public sealed class SpaceSettings : IEquatable<SpaceSettings>
     public double SteadyZoom = 1.0;
     /// <summary>Steady mode: the gap between screens in the row, degrees.</summary>
     public double SteadyGapDeg = 0.6;
+    /// <summary>Steady mode: which screen is drawn bigger, 0 none (all the same), 1 the leftmost, 2 the rightmost.</summary>
+    public int SteadyBigger = 0;
+    /// <summary>Steady mode with a bigger screen: the other screens' width as a share of the bigger one's.</summary>
+    public double SteadyOtherShare = 0.7;
 
     // The picture
     /// <summary>3D side by side: each eye its own picture.</summary>
@@ -461,6 +465,7 @@ public sealed class SpaceSettings : IEquatable<SpaceSettings>
     public const int MaxPinnedApps = 10;
     public static readonly (double LowerBound, double UpperBound) SteadyZoomRange = (0.4, 1.6);
     public static readonly (double LowerBound, double UpperBound) SteadyGapRange = (0.0, 3.0);
+    public static readonly (double LowerBound, double UpperBound) SteadyOtherShareRange = (0.45, 0.95);
     public static readonly (double LowerBound, double UpperBound) OffsetPitchRange = (-40.0, 40.0);
 
     /// <summary>A copy that shares nothing with this one (what assigning a Swift struct gives).</summary>
@@ -501,6 +506,8 @@ public sealed class SpaceSettings : IEquatable<SpaceSettings>
             s.ScreenPitchDeg = s.ScreenPitchDeg.Take(ScreensRange.UpperBound).Select(v => Held(v, OffsetPitchRange)).ToList();
             s.SteadyZoom = Held(s.SteadyZoom, SteadyZoomRange);
             s.SteadyGapDeg = Held(s.SteadyGapDeg, SteadyGapRange);
+            if (s.SteadyBigger is < 0 or > 2) s.SteadyBigger = 0;
+            s.SteadyOtherShare = Held(s.SteadyOtherShare, SteadyOtherShareRange);
             if (s.PinnedApps.Count > MaxPinnedApps) s.PinnedApps = s.PinnedApps.Take(MaxPinnedApps).ToList();
             return s;
         }
@@ -598,6 +605,8 @@ public sealed class SpaceSettings : IEquatable<SpaceSettings>
         ScreenPitchDeg = other.ScreenPitchDeg;
         SteadyZoom = other.SteadyZoom;
         SteadyGapDeg = other.SteadyGapDeg;
+        SteadyBigger = other.SteadyBigger;
+        SteadyOtherShare = other.SteadyOtherShare;
         Want3D = other.Want3D;
         IpdMm = other.IpdMm;
         WindowDepth = other.WindowDepth;
@@ -650,6 +659,7 @@ public sealed class SpaceSettings : IEquatable<SpaceSettings>
             && Presets.SequenceEqual(other.Presets) && OffsetYawDeg == other.OffsetYawDeg
             && OffsetPitchDeg == other.OffsetPitchDeg && SpaceSettingsJson.SameList(ScreenYawDeg, other.ScreenYawDeg)
             && SpaceSettingsJson.SameList(ScreenPitchDeg, other.ScreenPitchDeg) && SteadyZoom == other.SteadyZoom && SteadyGapDeg == other.SteadyGapDeg
+            && SteadyBigger == other.SteadyBigger && SteadyOtherShare == other.SteadyOtherShare
             && Want3D == other.Want3D && IpdMm == other.IpdMm && Glow == other.Glow && GlowColor == other.GlowColor
             && WindowDepth == other.WindowDepth && WindowDepthAmount == other.WindowDepthAmount
             && EdgeFade == other.EdgeFade && Brightness == other.Brightness && HeadTracking == other.HeadTracking
@@ -715,6 +725,8 @@ public sealed class SpaceSettings : IEquatable<SpaceSettings>
             ("screenPitchDeg", x => SpaceSettingsJson.WriteDoubles(x, ScreenPitchDeg)),
             ("steadyZoom", x => x.WriteNumberValue(SteadyZoom)),
             ("steadyGapDeg", x => x.WriteNumberValue(SteadyGapDeg)),
+            ("steadyBigger", x => x.WriteNumberValue(SteadyBigger)),
+            ("steadyOtherShare", x => x.WriteNumberValue(SteadyOtherShare)),
             ("want3D", x => x.WriteBooleanValue(Want3D)),
             ("ipdMm", x => x.WriteNumberValue(IpdMm)),
             ("windowDepth", x => x.WriteBooleanValue(WindowDepth)),
@@ -859,6 +871,8 @@ public sealed class SpaceSettings : IEquatable<SpaceSettings>
         }
         if (SpaceSettingsJson.Has(c, "steadyZoom", out v)) s.SteadyZoom = SpaceSettingsJson.Double(v);
         if (SpaceSettingsJson.Has(c, "steadyGapDeg", out v)) s.SteadyGapDeg = SpaceSettingsJson.Double(v);
+        if (SpaceSettingsJson.Has(c, "steadyBigger", out v)) s.SteadyBigger = SpaceSettingsJson.Int(v);
+        if (SpaceSettingsJson.Has(c, "steadyOtherShare", out v)) s.SteadyOtherShare = SpaceSettingsJson.Double(v);
         if (SpaceSettingsJson.Has(c, "screenYawDeg", out v)) s.ScreenYawDeg = SpaceSettingsJson.Doubles(v);
         if (SpaceSettingsJson.Has(c, "screenPitchDeg", out v)) s.ScreenPitchDeg = SpaceSettingsJson.Doubles(v);
         return s;
