@@ -314,6 +314,25 @@ public sealed class AppController : IAppActions, IHandsHost, IDisposable
         UpdatePcScreen();
     }
 
+    /// <summary>When the glasses' display was first seen connected but off the desktop, null while it is not.</summary>
+    private double? glassesOffSince;
+    private const double GlassesOffWaitS = 3.0;
+    private DispatcherTimer? lookAgainTimer;
+
+    /// <summary>The displays looked at again in [seconds] (at least 0.5), once, when Windows may say nothing.</summary>
+    private void LookAgainIn(double seconds)
+    {
+        if (lookAgainTimer != null) return;
+        lookAgainTimer = new DispatcherTimer { Interval = TimeSpan.FromSeconds(Math.Max(seconds, 0.5)) };
+        lookAgainTimer.Tick += (_, _) =>
+        {
+            lookAgainTimer?.Stop();
+            lookAgainTimer = null;
+            ScreensChanged();
+        };
+        lookAgainTimer.Start();
+    }
+
     private void ScreensChangedNow()
     {
         KeepWindowsOnOwnScreen();
@@ -368,6 +387,28 @@ public sealed class AppController : IAppActions, IHandsHost, IDisposable
                 glassesMirrored = screen == null && Displays.GlassesMirrored(all);
             }
         }
+        // The glasses' display connected but kept off the desktop by Windows (GlassesOffDesktop: "Disconnect this
+        // display" in its Settings, or Win+P): put back, and Windows told to keep it so. Not at once, since Windows
+        // itself takes a moment to show a display the glasses' 3D switch has just plugged in again, and at most once
+        // every 5 s, so a refusal cannot loop.
+        if (screen == null && glasses != null && !glassesMirrored && standIn == null && Displays.GlassesOffDesktop() is string offName)
+        {
+            glassesOffSince ??= Now;
+            double waited = Now - glassesOffSince.Value, sinceAsked = Now - lastExtendAsked;
+            if (waited >= GlassesOffWaitS && sinceAsked > 5 && MayChangeDisplays("put the glasses' display back on the desktop"))
+            {
+                lastExtendAsked = Now;
+                Log.P($"glasses display: \"{offName}\" is plugged in but Windows keeps it off the desktop (\"Disconnect this display\" in Windows' Settings, or Win+P); putting it back");
+                if (Displays.TurnGlassesOn())
+                {
+                    all = Displays.List();
+                    screen = Displays.Glasses(all);
+                    glassesMirrored = screen == null && Displays.GlassesMirrored(all);
+                }
+            }
+            else LookAgainIn(Math.Max(2, Math.Max(GlassesOffWaitS - waited, 5 - sinceAsked)));
+        }
+        else glassesOffSince = null;
         if (screen == null)
         {
             if (picture != null) Log.P("glasses display: gone");
