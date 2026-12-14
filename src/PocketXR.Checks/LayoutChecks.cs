@@ -75,6 +75,69 @@ public static class LayoutChecks
         Check.That(back.SteadyBigger == 2 && back.SteadyOtherShare == 0.55, "steady: bigger screen is remembered");
         SpaceSettings held = new SpaceSettings { SteadyBigger = 7, SteadyOtherShare = 0.1 }.Clamped;
         Check.That(held.SteadyBigger == 0 && held.SteadyOtherShare == 0.45, "steady: bigger screen settings are held to their ranges");
+
+        SteadyRecentreChecks(wide, fov, canvas);
+        ForkSizeSettingsChecks();
+    }
+
+    /// <summary>
+    /// dann1551 (December 2026): with one screen bigger, Recenter put the middle of the row in front. It now brings
+    /// the bigger screen in front; with all the same size, the middle as before.
+    /// </summary>
+    private static void SteadyRecentreChecks(double wide, double fov, double canvas)
+    {
+        var two = new[] { wide, wide };
+        PanelPlacement[] same = SpaceLayout.SteadyRow(two, fov, canvas, 1, 0.6, 0, 0.7);
+        Check.That(SpaceLayout.SteadyFrontSlideDeg(same, 0) == 0, "steady recenter: same size keeps the middle in front");
+        Check.That(SpaceLayout.SteadyFrontSlideDeg(SpaceLayout.SteadyRow(new[] { wide }, fov, canvas, 1, 0.6, 1, 0.7), 1) == 0,
+            "steady recenter: one screen stays in front");
+
+        PanelPlacement[] three = SpaceLayout.SteadyRow(new[] { wide, wide, wide }, fov, canvas, 1, 0.6, 1, 0.5);
+        foreach ((PanelPlacement[] row, int bigger, string name) in new[]
+                 {
+                     (SpaceLayout.SteadyRow(two, fov, canvas, 1, 0.6, 1, 0.7), 1, "two, left bigger"),
+                     (SpaceLayout.SteadyRow(two, fov, canvas, 1, 0.6, 2, 0.7), 2, "two, right bigger"),
+                     (three, 1, "three, left bigger"),
+                     (SpaceLayout.SteadyRow(new[] { wide, wide, wide }, fov, canvas, 1, 0.6, 2, 0.5), 2, "three, right bigger"),
+                 })
+        {
+            int big = bigger == 1 ? 0 : row.Length - 1;
+            double slide = SpaceLayout.SteadyFrontSlideDeg(row, bigger);
+            Check.That(Check.Near(row[big].YawDeg + slide, 0, 1e-9), $"steady recenter: {name} brings the bigger screen in front");
+
+            // The row's slide starts there and stays there, within the row's ends, with Head scroll off.
+            var scroll = new SteadyScroll();
+            scroll.Reset(slide);
+            double low = Math.Min(row[0].YawDeg, row[^1].YawDeg), high = Math.Max(row[0].YawDeg, row[^1].YawDeg);
+            double drawn = 0;
+            for (int i = 0; i < 30; i++) drawn = scroll.Step(0, 0, 1.0 / 60, low, high, headScroll: false);
+            Check.That(Check.Near(drawn, slide, 1e-9), $"steady recenter: {name} stays in front ({drawn:0.##} of {slide:0.##})");
+            Check.That(slide >= low - 1e-9 && slide <= high + 1e-9, $"steady recenter: {name} is within the row's ends");
+
+            // Page Up and Down still step from there, and back to the middle of the row.
+            double? back = SteadyScroll.NextStop(row.Select(p => p.YawDeg).ToArray(), slide, bigger == 1 ? 1 : -1);
+            Check.That(back is double b && Check.Near(row[bigger == 1 ? 1 : row.Length - 2].YawDeg + slide + b, 0, 1e-9),
+                $"steady recenter: {name}, the next screen is one step away");
+        }
+        var reset = new SteadyScroll();
+        reset.Reset(5);
+        reset.Reset();
+        Check.That(reset.YawDeg == 0, "steady recenter: a plain reset is the middle again");
+    }
+
+    /// <summary>dann1551's own build saved the bigger screen as steadyMain and steadySideScale; they carry over.</summary>
+    private static void ForkSizeSettingsChecks()
+    {
+        static SpaceSettings Read(string json) => SpaceSettings.Decode(System.Text.Encoding.UTF8.GetBytes(json));
+        SpaceSettings fork = Read("{\"steadyMain\": 2, \"steadySideScale\": 0.6}");
+        Check.That(fork.SteadyBigger == 2 && fork.SteadyOtherShare == 0.6, "fork sizes: steadyMain and steadySideScale are taken");
+        SpaceSettings ours = Read("{\"steadyBigger\": 1, \"steadyOtherShare\": 0.8, \"steadyMain\": 2, \"steadySideScale\": 0.6}");
+        Check.That(ours.SteadyBigger == 1 && ours.SteadyOtherShare == 0.8, "fork sizes: our own settings win when both are there");
+        SpaceSettings saved = SpaceSettings.Decode(fork.Encode());
+        Check.That(saved.SteadyBigger == 2 && saved.SteadyOtherShare == 0.6, "fork sizes: saved again under our names");
+        Check.That(!System.Text.Encoding.UTF8.GetString(fork.Encode()).Contains("steadyMain"), "fork sizes: the old names are not written");
+        SpaceSettings wild = Read("{\"steadyMain\": 9, \"steadySideScale\": 3}").Clamped;
+        Check.That(wild.SteadyBigger == 0 && wild.SteadyOtherShare == 0.95, "fork sizes: held to our ranges");
     }
 
     public static void Run()

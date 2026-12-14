@@ -615,8 +615,9 @@ public sealed class AppController : IAppActions, IHandsHost, IDisposable
         if (wasSteady != st.Steady)
         {
             Log.P($"Steady mode: {(st.Steady ? "on" : "off")}");
-            ResetSteadyScroll();
+            // The row first, so the slide that brings a bigger screen in front is worked out on Steady mode's row.
             Recompute();
+            ResetSteadyScroll();
         }
         // Already on (the glasses kept it): nothing to bring back.
         if (st.Steady) resumingSteady = false;
@@ -1169,10 +1170,14 @@ public sealed class AppController : IAppActions, IHandsHost, IDisposable
         if (p.Length > 0) headPose?.SetScrollRange(p[0].YawDeg, p[^1].YawDeg);
     }
 
-    /// <summary>Head scroll in Steady mode starts from "looking at the middle" again.</summary>
+    /// <summary>
+    /// Head scroll in Steady mode starts from "looking at the middle" again: the row's middle in front, or the bigger
+    /// screen when one is (Bigger screen in Settings).
+    /// </summary>
     private void ResetSteadyScroll()
     {
-        steadyRow.Reset();
+        double front = State.Steady ? SpaceLayout.SteadyFrontSlideDeg(placements, Store.S.SteadyBigger) : 0;
+        steadyRow.Reset(front);
         headPose?.Recentre(0, false);
     }
 
