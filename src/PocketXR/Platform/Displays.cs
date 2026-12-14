@@ -123,6 +123,65 @@ public static class Displays
         return result == 0;
     }
 
+    private const uint QdcAllPaths = 1;
+
+    /// <summary>
+    /// The glasses' display when it is connected but off Windows' desktop (GlassesOffDesktop): its name, such as
+    /// "XREAL One Pro", or null when it is on, unplugged, or not the glasses'.
+    /// </summary>
+    public static string? GlassesOffDesktop()
+    {
+        if (AllPaths() is not (byte[] paths, uint pathCount, _, _)) return null;
+        if (Core.GlassesOffDesktop.PathToTurnOn(paths, pathCount, IsGlassesTarget) is not int at) return null;
+        var p = Core.GlassesOffDesktop.View(paths, at);
+        byte[]? target = DeviceInfo(GetTargetName, 420, p.TargetAdapter, p.TargetId);
+        return target == null ? "" : Wide(target, 36, 64);
+    }
+
+    /// <summary>
+    /// Puts the glasses' display back on the desktop, as "Extend desktop to this display" in Windows' Settings does,
+    /// and has Windows keep it so for this set of displays (it had kept it off). Every other display stays as it is.
+    /// If Windows refuses that, the desktop is extended across every screen (Win+P, Extend). True when Windows took it.
+    /// </summary>
+    public static bool TurnGlassesOn()
+    {
+        const uint SdcApply = 0x80, SdcUseSuppliedDisplayConfig = 0x20, SdcSaveToDatabase = 0x200, SdcAllowChanges = 0x400;
+        if (AllPaths() is (byte[] paths, uint pathCount, byte[] modes, uint modeCount)
+            && Core.GlassesOffDesktop.PathToTurnOn(paths, pathCount, IsGlassesTarget) is int at)
+        {
+            var (on, onCount) = Core.GlassesOffDesktop.WithOn(paths, pathCount, at);
+            // Not kept while Pocket XR has this PC's screen off (as MoveDisplays): Windows' remembered setup stays the
+            // one with it on.
+            uint keep = PcScreen.HeldOff ? 0 : SdcSaveToDatabase;
+            int r = SetDisplayConfig(onCount, on, modeCount, modes, SdcApply | SdcUseSuppliedDisplayConfig | keep | SdcAllowChanges);
+            Log.P($"displays: asked Windows to put the glasses' display back on the desktop: {(r == 0 ? "done" : $"refused, error {r}")}");
+            if (r == 0) return true;
+        }
+        return Extend();
+    }
+
+    private static bool IsGlassesTarget(long adapter, uint id)
+    {
+        byte[]? target = DeviceInfo(GetTargetName, 420, adapter, id);
+        return target != null && Core.Glasses.IsGlassesScreenName(Wide(target, 36, 64))
+            && !VirtualDisplays.IsVirtualDevicePath(Wide(target, 164, 128));
+    }
+
+    /// <summary>Every path Windows could use (QDC_ALL_PATHS), active ones first, with the modes of the active ones.</summary>
+    private static (byte[] Paths, uint PathCount, byte[] Modes, uint ModeCount)? AllPaths()
+    {
+        for (int attempt = 0; attempt < 3; attempt++)
+        {
+            if (GetDisplayConfigBufferSizes(QdcAllPaths, out uint pathCount, out uint modeCount) != 0) return null;
+            var paths = new byte[Math.Max(pathCount, 1) * PathSize];
+            var modes = new byte[Math.Max(modeCount, 1) * ModeSize];
+            int result = QueryDisplayConfig(QdcAllPaths, ref pathCount, paths, ref modeCount, modes, IntPtr.Zero);
+            if (result == 122) continue; // the set changed between the two calls
+            return result == 0 ? (paths, pathCount, modes, modeCount) : null;
+        }
+        return null;
+    }
+
     /// <summary>
     /// Puts the floating screens where the pointer should find them, as Pocket XR for Mac does: to the right of the
     /// PC's own screen, laid out as they sit in the glasses ([origins] from DisplayGrid, the first column's top at the
