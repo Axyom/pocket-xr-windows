@@ -112,6 +112,8 @@ public sealed class HeadPose
     private bool restart = false;
     private double? lastFrameTime;
     private Quat drawn = Quat.Identity;
+    /// <summary>The head's turn since the last recentre, before Smooth Follow takes it relative to its anchor.</summary>
+    private Quat turned = Quat.Identity;
     private bool heldNow = false;
     private double scrollYaw = 0;
     private double scrollLow = -45;
@@ -201,6 +203,7 @@ public sealed class HeadPose
             restLock.Enabled = options.StillLock;
             Quat steady = restLock.Update(smoothed, target);
             heldNow = restLock.Locked;
+            turned = steady;
 
             bool following = options.Mode == TrackingMode.SmoothFollow;
             follow.Rate = options.HeadScroll ? HeadScroll.FollowRate : FollowAnchor.FollowRate;
@@ -234,6 +237,7 @@ public sealed class HeadPose
         scrollYaw = 0;
         heldNow = false;
         drawn = Quat.Identity;
+        turned = Quat.Identity;
         return Quat.Identity;
     }
 
@@ -315,6 +319,22 @@ public sealed class HeadPose
             lock (gate)
             {
                 return HeadMath.YawPitchDeg(drawn);
+            }
+        }
+    }
+
+    /// <summary>
+    /// The head's yaw and pitch in degrees (left and up positive) since the last recentre, as of the last DrawPose:
+    /// in Smooth Follow too, where <see cref="YawPitchDeg"/> is taken from the anchor that follows the head and so falls
+    /// back towards 0 while the head holds still. Steady mode's Head scroll reads this one (SteadyScroll).
+    /// </summary>
+    public (double Yaw, double Pitch) HeadYawPitchDeg
+    {
+        get
+        {
+            lock (gate)
+            {
+                return HeadMath.YawPitchDeg(turned);
             }
         }
     }

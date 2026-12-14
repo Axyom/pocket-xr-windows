@@ -499,6 +499,44 @@ public static class SpaceLayout
     }
 }
 
+/// <summary>
+/// How far the whole Space may be moved by hand (Ctrl+Alt and the pointer). It used to go up to 90 degrees either way,
+/// so a long drag took every screen out of the picture and the glasses showed only black; in Smooth Follow the screens
+/// never came back, as they are held where they were put (SHINEx9, December 2026). Now the Space stops when its last
+/// screen's far edge reaches the middle of the view, so some of it is always in front.
+/// </summary>
+public static class SpaceReach
+{
+    /// <summary>
+    /// The Space's offset (yaw left positive, pitch up positive) after a move of [dYaw], [dPitch] by hand from
+    /// [offsetYaw], [offsetPitch], with the screens now at [placed] (the offset included). An offset already past the
+    /// limit is only kept from going further out.
+    /// </summary>
+    public static (double Yaw, double Pitch) Move(IReadOnlyList<PanelPlacement> placed, double offsetYaw, double offsetPitch, double dYaw, double dPitch)
+    {
+        if (placed.Count == 0) return (offsetYaw + dYaw, offsetPitch + dPitch);
+        (double low, double high) yaw = Range(placed, offsetYaw, p => p.YawDeg, p => p.WidthDeg);
+        (double low, double high) pitch = Range(placed, offsetPitch, p => p.PitchDeg, p => p.Aspect > 0 ? p.WidthDeg / p.Aspect : p.WidthDeg);
+        return (HeadScroll.Clamp(offsetYaw, dYaw, yaw.low, yaw.high), HeadScroll.Clamp(offsetPitch, dPitch, pitch.low, pitch.high));
+    }
+
+    /// <summary>The offsets at which the outermost screen's far edge is at the middle of the view, along one axis.</summary>
+    internal static (double Low, double High) Range(IReadOnlyList<PanelPlacement> placed, double offset, Func<PanelPlacement, double> at, Func<PanelPlacement, double> size)
+    {
+        double low = double.PositiveInfinity, high = double.NegativeInfinity;
+        foreach (PanelPlacement p in placed)
+        {
+            double middle = at(p) - offset;
+            double half = Math.Max(size(p), 0) / 2;
+            // With the offset at -(middle + half) this screen's far edge, on the side the Space moves away from, is in
+            // the middle of the view; at -(middle - half), the other way.
+            low = Math.Min(low, -(middle + half));
+            high = Math.Max(high, -(middle - half));
+        }
+        return (low, high);
+    }
+}
+
 public static class SpaceMath
 {
     /// <summary>A rotation matrix from a quaternion.</summary>

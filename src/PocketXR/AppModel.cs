@@ -27,21 +27,38 @@ public sealed class SettingsStore
     }
 
     /// <summary>Changes a copy of the settings with [change], then takes it if anything is different.</summary>
-    public void Update(Action<SpaceSettings> change)
+    public void Update(Action<SpaceSettings> change) => Update(change, save: true);
+
+    /// <summary>As <see cref="Update(Action{SpaceSettings})"/>; [save] false leaves the file to be written by
+    /// <see cref="SaveNow"/> (a move by hand, 60 changes a second, is written once when it ends).</summary>
+    public void Update(Action<SpaceSettings> change, bool save)
     {
         SpaceSettings next = S.Copy();
         change(next);
-        Set(next);
+        Set(next, save);
     }
 
-    public void Set(SpaceSettings next)
+    public void Set(SpaceSettings next) => Set(next, save: true);
+
+    private void Set(SpaceSettings next, bool save)
     {
         next = next.Clamped;
         if (next == S) return;
         SpaceSettings old = S;
         S = next;
-        if (persist) next.Save();
+        if (persist && save) next.Save();
+        else if (persist) unsaved = true;
         Changed?.Invoke(old, next);
+    }
+
+    private bool unsaved;
+
+    /// <summary>Writes the settings file if a change was left unwritten.</summary>
+    public void SaveNow()
+    {
+        if (!unsaved) return;
+        unsaved = false;
+        S.Save();
     }
 
     /// <summary>The settings as a file's contents (Save settings to a file).</summary>
@@ -320,6 +337,11 @@ public sealed record Shortcut(string Id, string Title, ShortcutKeys Usual, bool 
         new("moreCurve", "More curve", ShortcutKeys.CtrlAlt(0xBE), true),
         new("lessCurve", "Less curve", ShortcutKeys.CtrlAlt(0xBC), true),
         new("layout", "Next layout", ShortcutKeys.CtrlAlt(0x4C)),
+        // The screen on either side to the middle, in Steady mode too, where Ctrl+Alt and the pointer slide the row
+        // (SHINEx9, December 2026). Page Up and Down, not the arrows: Ctrl+Alt and an arrow turns the screen on some
+        // Intel graphics.
+        new("rowLeft", "Screen on the left to the middle", ShortcutKeys.CtrlAlt(0x21)),
+        new("rowRight", "Screen on the right to the middle", ShortcutKeys.CtrlAlt(0x22)),
         new("depth", "3D on or off", ShortcutKeys.CtrlAlt(0x44)),
         new("pointer", "Pointer to the screen I look at", ShortcutKeys.CtrlAlt(0x50)),
         new("launcher", "Launcher", ShortcutKeys.CtrlAlt(0x20)),

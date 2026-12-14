@@ -35,6 +35,22 @@ public static class LayoutChecks
     {
         double wide = 16.0 / 9.0;
 
+        // Moving the Space by hand keeps some of it in front (SHINEx9, December 2026: a long Ctrl+Alt drag left the
+        // glasses black). Three 40 degree screens at 42, 0 and -42: the far edges are at 62 and -62.
+        PanelPlacement[] reachRow = SpaceLayout.Arrange(ArrangeLayout.Row, new[] { wide, wide, wide }, 40, 1.4, 0);
+        (double Yaw, double Pitch) far = SpaceReach.Move(reachRow, 0, 0, 100, 0);
+        Check.That(Check.Near(far.Yaw, 62, 0.01), $"reach: a long drag left stops with the right screen's edge in the middle ({far.Yaw:0.##})");
+        Check.That(Check.Near(SpaceReach.Move(reachRow, 0, 0, -100, 0).Yaw, -62, 0.01), "reach: and the same to the right");
+        Check.That(SpaceReach.Move(reachRow, 0, 0, 10, 0).Yaw == 10, "reach: a small move is as it was");
+        Check.That(Check.Near(SpaceReach.Move(reachRow, 0, 0, 0, 100).Pitch, 40 / wide / 2, 0.01), "reach: up stops with the screens' bottom edge in the middle");
+        PanelPlacement[] moved = reachRow.Select(p => p with { YawDeg = p.YawDeg + 30 }).ToArray();
+        Check.That(Check.Near(SpaceReach.Move(moved, 30, 0, 100, 0).Yaw, 62, 0.01), "reach: from a moved Space the limit is the same place");
+        PanelPlacement[] past = reachRow.Select(p => p with { YawDeg = p.YawDeg + 80 }).ToArray();
+        Check.That(SpaceReach.Move(past, 80, 0, 5, 0).Yaw == 80 && SpaceReach.Move(past, 80, 0, -5, 0).Yaw == 75,
+            "reach: a Space already past the limit (saved before) goes no further out, but may come back");
+        PanelPlacement[] reachOne = SpaceLayout.Arrange(ArrangeLayout.Row, new[] { wide }, 40, 1.4, 0);
+        Check.That(Check.Near(SpaceReach.Move(reachOne, 0, 0, 100, 0).Yaw, 20, 0.01), "reach: one screen goes half its width");
+
         // The displays are laid out as the screens look, so the pointer crosses the way the eye expects.
         (int Width, int Height)[] hd = { (Width: 1920, Height: 1080), (Width: 1920, Height: 1080) };
         (int X, int Y)[] gridRow = DisplayGrid.Origins(panels: SpaceLayout.Arrange(layout: ArrangeLayout.Row, aspects: new[] { wide, wide }, widthDeg: 40, distance: 1.4, curve: 0), sizes: hd);

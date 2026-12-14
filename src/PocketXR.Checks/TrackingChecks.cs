@@ -114,6 +114,71 @@ public static class TrackingChecks
         TrackingChainRecentreChecks();
         TrackingChainFollowChecks();
         TrackingChainHoldChecks();
+        TrackingSteadyScrollChecks();
+    }
+
+    /// <summary>
+    /// Steady mode's Head scroll with Smooth Follow on, as SHINEx9 had it (December 2026): turn right to bring the
+    /// right screen in, hold, come back to rest. The row must stay where the head brought it.
+    /// </summary>
+    private static void TrackingSteadyScrollChecks()
+    {
+        var rig = new TrackingRig();
+        rig.Options.Mode = TrackingMode.SmoothFollow;
+        rig.Options.HeadScroll = true;
+        rig.Run(2.5);
+        var before = new SteadyScroll(); // read as up to 0.4.23: the pose relative to Smooth Follow's anchor
+        var now = new SteadyScroll();    // the head's own turn
+        double dt = TrackingFrame;
+        void Each(Quat _)
+        {
+            (double y, double p) = rig.Pose.YawPitchDeg;
+            before.Step(y, p, dt, -200, 200, headScroll: true);
+            (double hy, double hp) = rig.Pose.HeadYawPitchDeg;
+            now.Step(hy, hp, dt, -200, 200, headScroll: true);
+        }
+        rig.Run(0.5, gyro: new Vec3(0, -50 * TrackingRad, 0), each: Each); // 25 degrees to the right
+        rig.Run(2.0, each: Each);
+        rig.Run(0.5, gyro: new Vec3(0, 50 * TrackingRad, 0), each: Each);  // back to rest
+        double beforeBack = before.YawDeg;
+        rig.Run(1.0, each: Each); // the row's speed eases out over a few tenths of a second
+        double nowBack = now.YawDeg;
+        rig.Run(3.0, each: Each);
+        Check.That(nowBack > 5, $"Steady: a head held 25 deg right slides the row ({D(nowBack)} deg)");
+        Check.That(Math.Abs(now.YawDeg - nowBack) < 0.01, $"Steady: back at rest the row stays where the head brought it ({D(nowBack)} -> {D(now.YawDeg)} deg)");
+        Check.That(before.YawDeg < beforeBack - 3, $"Steady: read from Smooth Follow's anchor it slid back ({D(beforeBack)} -> {D(before.YawDeg)} deg), the bug");
+        Check.That(Check.Near(rig.Pose.HeadYawPitchDeg.Yaw, 0, 1.0), $"the head's own turn is back to 0 ({D(rig.Pose.HeadYawPitchDeg.Yaw)})");
+
+        // By hand: eased in, stopped at the row's ends, and Head scroll off leaves it where it is.
+        var row = new SteadyScroll();
+        row.Step(0, 0, dt, -30, 30, headScroll: false);
+        row.Slide(-20);
+        double first = row.Step(0, 0, dt, -30, 30, headScroll: false);
+        Check.That(first < 0 && first > -20, $"a slide by hand is eased in ({D(first)} deg after one frame)");
+        for (int i = 0; i < 60; i++) row.Step(0, 0, dt, -30, 30, headScroll: false);
+        Check.That(Check.Near(row.YawDeg, -20, 0.01), $"and arrives ({D(row.YawDeg)})");
+        row.Slide(-50);
+        for (int i = 0; i < 60; i++) row.Step(0, 0, dt, -30, 30, headScroll: false);
+        Check.That(Check.Near(row.YawDeg, -30, 0.001), $"a slide stops at the row's end ({D(row.YawDeg)})");
+        row.Slide(5);
+        for (int i = 0; i < 60; i++) row.Step(0, 0, dt, -30, 30, headScroll: false);
+        Check.That(Check.Near(row.YawDeg, -25, 0.01), $"and nothing is owed past it: back 5 is back 5 ({D(row.YawDeg)})");
+        row.Reset();
+        Check.That(row.YawDeg == 0, "Reset puts the row back in the middle");
+
+        // The screen beside the middle one, to the middle: three screens at 30, 0, -30 (left positive).
+        double[] three = { 30, 0, -30 };
+        Check.That(SteadyScroll.NextStop(three, 0, -1) == -30, "the screen on the left comes to the middle with a slide of -30");
+        Check.That(SteadyScroll.NextStop(three, 0, 1) == 30, "the one on the right with +30");
+        Check.That(SteadyScroll.NextStop(three, -30, -1) == null, "nothing further left of the left screen");
+        Check.That(SteadyScroll.NextStop(three, -30, 1) == 30, "from the left screen, right brings the middle one back");
+        Check.That(SteadyScroll.NextStop(three, -12, 1) == 42, "a row slid part way: the middle screen is nearest, right brings the right one");
+        var steps = new SteadyScroll();
+        steps.Step(0, 0, dt, -30, 30, headScroll: false);
+        steps.SlideToNext(three, 1);
+        steps.SlideToNext(three, 1); // pressed twice before the first arrives: on to the end
+        for (int i = 0; i < 60; i++) steps.Step(0, 0, dt, -30, 30, headScroll: false);
+        Check.That(Check.Near(steps.YawDeg, 30, 0.01), $"two presses go two screens, up to the end ({D(steps.YawDeg)})");
     }
 
     private static void TrackingSettingsChecks()
