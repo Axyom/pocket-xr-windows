@@ -57,11 +57,7 @@ public static class Pictures
         var aspects = Enumerable.Repeat(16.0 / 9, screens).ToList();
         if (steady)
         {
-            const double fov = 12;
-            double gap = s.SteadyGapDeg;
-            double hfov = 2 * Math.Atan(Math.Tan(fov * Math.PI / 360) * (32.0 / 9)) * 180 / Math.PI;
-            double each = Math.Max(2, (hfov * 0.96 - gap * (screens - 1)) / screens * s.SteadyZoom);
-            return SpaceLayout.Row(aspects, each, SpaceLayout.DefaultDistance, gap).ToList();
+            return SpaceLayout.SteadyRow(aspects, 12, 32.0 / 9, s.SteadyZoom, s.SteadyGapDeg, s.SteadyBigger, s.SteadyOtherShare).ToList();
         }
         var panels = SpaceLayout.Arrange(s.Layout, aspects, s.WidthDeg, s.Distance, s.Curve).ToList();
         for (int i = 0; i < panels.Count; i++)
@@ -144,6 +140,10 @@ public static class Pictures
 
         var steady = new SettingsStore(persist: false);
         One("control-panel-5-steady.png", steady, State(steady, glasses: true, screens: 2, steady: true));
+
+        var bigger = new SettingsStore(persist: false);
+        bigger.Update(s => { s.SteadyBigger = 1; s.SteadyOtherShare = 0.6; });
+        One("control-panel-5b-steady-left-bigger.png", bigger, State(bigger, glasses: true, screens: 2, steady: true));
 
         var saved = new SettingsStore(persist: false);
         saved.Update(s => s.SaveArrangement());

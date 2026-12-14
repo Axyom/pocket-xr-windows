@@ -1128,12 +1128,8 @@ public sealed class AppController : IAppActions, IHandsHost, IDisposable
             // The glasses hold one flat picture themselves, the whole display as one wide canvas. The screens are laid
             // in a row that fills it, drawn once, through a narrow lens so they stay near flat.
             fov = 12;
-            double hfov = 2 * Math.Atan(Math.Tan(fov * Math.PI / 360) * wholeAspect) * 180 / Math.PI;
-            double n = Math.Max(aspects.Count, 1);
-            double gap = s.SteadyGapDeg;
             // Bigger and smaller in Steady mode: the row drawn larger or smaller on the glasses' picture.
-            double each = Math.Max(2, (hfov * 0.96 - gap * (n - 1)) / n * s.SteadyZoom);
-            placed = SpaceLayout.Row(aspects, each, SpaceLayout.DefaultDistance, gap);
+            placed = SpaceLayout.SteadyRow(aspects, fov, wholeAspect, s.SteadyZoom, s.SteadyGapDeg, s.SteadyBigger, s.SteadyOtherShare);
         }
         else
         {

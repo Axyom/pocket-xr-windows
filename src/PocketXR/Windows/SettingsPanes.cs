@@ -532,6 +532,13 @@ public static class SettingsPanes
                 : "Steady mode needs glasses that can hold the picture themselves. None are plugged in.";
             cannot.Foreground = glasses ? Theme.Warn : Theme.Ink2;
         });
+        string[] biggerTitles = { "Same size", "Left bigger", "Right bigger" };
+        var biggerRow = new SettingsRow("Bigger screen",
+            "Draw one screen bigger than the others in Steady mode, the leftmost or the rightmost, for the one you work on most.",
+            new Segmented(b, "Bigger screen", biggerTitles, () => store.S.SteadyBigger, i => store.Update(s => s.SteadyBigger = i)));
+        Grid otherShare = SettingsParts.SliderRow(b, "Other screens", () => store.S.SteadyOtherShare,
+            v => store.Update(s => s.SteadyOtherShare = v), SpaceSettings.SteadyOtherShareRange, 0.05, SettingsFormat.Percent);
+        b.Add(() => SettingsParts.Show(store.S.SteadyBigger != 0, otherShare));
         yield return Kit.Card("Steady mode",
             SettingsParts.ToggleRow(b, "Steady mode",
                 "For reading and working: the glasses hold the picture completely still themselves. A tester uses it on Windows 11 with the XREAL 1S.",
@@ -541,6 +548,9 @@ public static class SettingsPanes
             SettingsParts.SliderRow(b, "Screen gap", () => store.S.SteadyGapDeg, v => store.Update(s => s.SteadyGapDeg = v),
                 SpaceSettings.SteadyGapRange, 0.1, SettingsFormat.TenthDegrees),
             Kit.Note("The space between screens in Steady mode. Steady mode itself is remembered: if it was on, it comes back on when your glasses connect."),
+            Kit.Divider(),
+            biggerRow,
+            otherShare,
             Kit.Divider(),
             SettingsParts.ToggleRow(b, "Steady mode in 6DoF",
                 "Uses the glasses' Spatial Anchor where they have it, so the picture also stays put when you lean or move.",

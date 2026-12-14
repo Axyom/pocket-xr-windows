@@ -783,6 +783,18 @@ public static class ControlPanel
                         SpaceSettings.SteadyZoomRange, 0.05, SettingsFormat.Percent));
                     holder.Children.Add(Slider(inner, "Gap", () => store.S.SteadyGapDeg, v => store.Update(s => s.SteadyGapDeg = v),
                         SpaceSettings.SteadyGapRange, 0.1, SettingsFormat.TenthDegrees));
+                    if (count >= 2)
+                    {
+                        var bigger = new Segmented(inner, "Bigger screen", new[] { "Same size", "Left bigger", "Right bigger" },
+                            () => store.S.SteadyBigger, i => store.Update(s => s.SteadyBigger = i)).Stretch();
+                        bigger.Margin = new Thickness(12, 10, 12, 4);
+                        bigger.SmallText();
+                        holder.Children.Add(bigger);
+                        Grid others = Slider(inner, "Others", () => store.S.SteadyOtherShare,
+                            v => store.Update(s => s.SteadyOtherShare = v), SpaceSettings.SteadyOtherShareRange, 0.05, SettingsFormat.Percent);
+                        inner.Add(() => others.Visibility = store.S.SteadyBigger != 0 ? Visibility.Visible : Visibility.Collapsed);
+                        holder.Children.Add(others);
+                    }
                 }
                 else
                 {

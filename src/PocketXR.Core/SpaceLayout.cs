@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Linq;
 using System.Runtime.InteropServices;
 
 namespace PocketXR.Core;
@@ -115,6 +116,40 @@ public static class SpaceLayout
         for (int i = 0; i < n; i++)
         {
             result[i] = new PanelPlacement(yawDeg: first - step * (double)i, widthDeg: widthDeg, aspect: aspects[i], distance: distance);
+        }
+        return result;
+    }
+
+    /// <summary>
+    /// Steady mode's row on the glasses' one flat picture: [fovYDeg] high, [canvasAspect] wide / high. All the same
+    /// size it fills 96 % of the width, as before. With [bigger] 1 (the leftmost) or 2 (the rightmost) that screen is
+    /// drawn bigger and the others at [otherShare] of its width, all fitting 96 % of the width and of the height
+    /// (dann1551's idea, Windows 0.4.27). [zoom] then makes the whole row bigger or smaller.
+    /// </summary>
+    public static PanelPlacement[] SteadyRow(IReadOnlyList<double> aspects, double fovYDeg, double canvasAspect,
+        double zoom, double gapDeg, int bigger, double otherShare)
+    {
+        int n = aspects.Count;
+        if (n <= 0) return Array.Empty<PanelPlacement>();
+        double hfov = 2 * Math.Atan(Math.Tan(fovYDeg * Math.PI / 360) * canvasAspect) * 180 / Math.PI;
+        double room = hfov * 0.96 - gapDeg * (n - 1);
+        if (n < 2 || bigger is not (1 or 2))
+            return Row(aspects, Math.Max(2, room / n * zoom), DefaultDistance, gapDeg);
+
+        int big = bigger == 1 ? 0 : n - 1;
+        var share = new double[n];
+        for (int i = 0; i < n; i++) share[i] = i == big ? 1 : otherShare;
+        // The bigger screen's width: the row fills the width, unless a screen would then be taller than the picture.
+        double unit = room / share.Sum();
+        for (int i = 0; i < n; i++) unit = Math.Min(unit, fovYDeg * 0.96 * aspects[i] / share[i]);
+        unit *= zoom;
+        var widths = share.Select(x => Math.Max(2, unit * x)).ToArray();
+        double left = (widths.Sum() + gapDeg * (n - 1)) / 2; // the row's left edge, left positive
+        var result = new PanelPlacement[n];
+        for (int i = 0; i < n; i++)
+        {
+            result[i] = new PanelPlacement(yawDeg: left - widths[i] / 2, widthDeg: widths[i], aspect: aspects[i], distance: DefaultDistance);
+            left -= widths[i] + gapDeg;
         }
         return result;
     }
