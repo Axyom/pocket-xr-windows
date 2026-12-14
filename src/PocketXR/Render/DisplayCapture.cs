@@ -93,6 +93,15 @@ public sealed class DisplayCapture : IDisposable
     /// <summary>New pictures since the start.</summary>
     public long Frames => Interlocked.Read(ref frames);
 
+    /// <summary>Goes up each time <see cref="Texture"/> is given new content (a picture, or the pointer moved on it):
+    /// the drawing loop draws again only when this or the pose changed.</summary>
+    public long Version => Interlocked.Read(ref version);
+    private long version;
+
+    /// <summary>Full-picture copies made on the graphics card since the start (for --perf-test).</summary>
+    public long Copies => Interlocked.Read(ref copiesMade);
+    private long copiesMade;
+
     /// <summary>True when the display is on another graphics card than the renderer, so pictures pass through memory.</summary>
     public bool CopiesThroughMemory => copies;
 
@@ -197,6 +206,7 @@ public sealed class DisplayCapture : IDisposable
 
             int w = 0, h = 0;
             bool shownValid = false;      // the picture holds a whole desktop picture
+            bool cleanValid = false;      // clean holds the newest picture (not so after a picture went straight to final)
             bool pointerVisible = false;
             int pointerX = 0, pointerY = 0;
             (int X, int Y, int W, int H)? drawn = null; // where the pointer is drawn in the picture now
@@ -220,6 +230,7 @@ public sealed class DisplayCapture : IDisposable
                     countStart = now;
                 }
                 bool image = false;
+                bool direct = false;          // this picture went straight into final's texture
                 if (result.Code == Vortice.DXGI.ResultCode.WaitTimeout.Code)
                 {
                     if (!pending) continue;
@@ -251,8 +262,27 @@ public sealed class DisplayCapture : IDisposable
                                     d.Format, d.Width, d.Height, 1, 1, BindFlags.ShaderResource));
                                 shownValid = false;
                                 drawn = null;
+                                cleanValid = false;
                             }
-                            ctx.CopyResource(clean, frame);
+                            // The pointer is drawn over a copy of the picture, so that when only the pointer moves the
+                            // picture under its old place can be put back. With the pointer on another display there
+                            // is nothing to put back: the picture goes straight to the renderer's texture, one copy
+                            // instead of two (8 MB each at 1080p, for each screen and new picture, which an
+                            // integrated graphics chip pays for in the PC's own memory).
+                            bool pointerHere = pointerVisible || (info.LastMouseUpdateTime != 0 && info.PointerPosition.Visible);
+                            if (pointerHere || final == null || final.Width != (int)d.Width || final.Height != (int)d.Height || final.Through != through)
+                            {
+                                ctx.CopyResource(clean, frame);
+                                cleanValid = true;
+                                Interlocked.Increment(ref copiesMade);
+                            }
+                            else
+                            {
+                                ctx.CopyResource(final.WorkTexture, frame);
+                                cleanValid = false;
+                                direct = true;
+                                Interlocked.Increment(ref copiesMade);
+                            }
                             image = true;
                             count++;
                             Interlocked.Increment(ref frames);
@@ -315,9 +345,23 @@ public sealed class DisplayCapture : IDisposable
                     shownValid = false;
                 }
                 Picture target = final;
-                if (image || !shownValid)
+                if (direct)
+                {
+                    // Already there, with no pointer drawn on it.
+                }
+                else if (!cleanValid && shownValid)
+                {
+                    // The pointer has come onto this display since the last picture, which went straight to final
+                    // with no pointer on it: that is the clean picture to draw the pointer over.
+                    ctx.CopyResource(clean, target.WorkTexture);
+                    cleanValid = true;
+                    drawn = null;
+                    Interlocked.Increment(ref copiesMade);
+                }
+                else if (image || !shownValid)
                 {
                     ctx.CopyResource(target.WorkTexture, clean);
+                    Interlocked.Increment(ref copiesMade);
                 }
                 else if (drawn is (int ox, int oy, int ow, int oh))
                 {
@@ -370,6 +414,7 @@ public sealed class DisplayCapture : IDisposable
                 lock (gate) { width = w; height = h; shownTurn = turn; }
                 rotation = turn;
                 latest = target.View;
+                Interlocked.Increment(ref version);
             }
         }
         finally

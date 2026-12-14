@@ -46,6 +46,8 @@ public static class Program
                         return Render.RenderTools.CaptureTest(args.Length > 1 && double.TryParse(args[1], out double c) ? c : 3);
                     case "--window-depth":
                         return Render.WindowDepthTools.Run(args.Length > 1 ? args[1] : null);
+                    case "--perf-test":
+                        return Render.RenderTools.PerfTest(args.Length > 1 && double.TryParse(args[1], out double pt) ? pt : 10);
                     case "--driver": return Tools.Driver();
                     case "--screen-look-test":
                         return args.Length > 2 && int.TryParse(args[1], out int tw) && int.TryParse(args[2], out int th)

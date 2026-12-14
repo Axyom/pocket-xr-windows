@@ -11,17 +11,40 @@ using Vortice.DXGI;
 
 namespace PocketXR.Render;
 
-/// <summary>What the app gives for one frame, asked for as late as possible before it is drawn.</summary>
+/// <summary>
+/// What the app gives for one frame, asked for as late as possible before it is drawn. [Content] goes up whenever
+/// what the textures hold changes (DisplayCapture.Version added up); -1 when that cannot be told, so every frame is
+/// drawn.
+/// </summary>
 public sealed record FrameInput(
     Quat Head,
     IReadOnlyList<(PanelPlacement Placement, ID3D11ShaderResourceView? Texture)> Panels,
-    RenderOptions Options);
+    RenderOptions Options,
+    long Content = -1)
+{
+    /// <summary>Would draw the same picture as [other]: the same pose, places, textures, options and content.</summary>
+    public bool SameAs(FrameInput? other)
+    {
+        if (other == null || Content < 0 || Content != other.Content || Head != other.Head || Options != other.Options) return false;
+        if (Panels.Count != other.Panels.Count) return false;
+        for (int i = 0; i < Panels.Count; i++)
+        {
+            if (Panels[i].Placement != other.Panels[i].Placement || !ReferenceEquals(Panels[i].Texture, other.Panels[i].Texture)) return false;
+        }
+        return true;
+    }
+}
 
 /// <summary>
 /// A borderless window over the whole glasses display, above everything, that the mouse passes through, and the
 /// thread that draws it: it waits until the display can take a frame (the swap chain's waitable object, at most one
 /// frame queued), asks the app for the head pose, draws, and presents on the display's next refresh. So it runs at
 /// whatever rate the glasses run.
+///
+/// A frame that would be the same as the last one shown is not drawn (a still desktop, and the head still or the
+/// glasses holding the picture in Steady mode): the last one stays on the display, and the loop looks again twice a
+/// refresh. Up to 0.4.23 every refresh was drawn, 60 to 120 times a second whatever happened, which kept a laptop's
+/// graphics busy and its fan loud (SHINEx9, December 2026).
 /// </summary>
 public sealed class GlassesWindow : IDisposable
 {
@@ -37,12 +60,22 @@ public sealed class GlassesWindow : IDisposable
     private volatile bool running;
     private Exception? startError;
     private IntPtr hwnd;
+    private IntPtr timer;
     private volatile bool displayChanged;
     private double fps;
     private long frames;
     private int bufferWidth, bufferHeight;
     private readonly object gate = new();
     private bool lostRaised;
+    private long skipped;
+
+    /// <summary>Skip frames that would be the same as the last one shown. Off only to measure (--perf-test).</summary>
+    public volatile bool SkipUnchanged = true;
+    /// <summary>The last frame shown is redrawn at least this often, so a display that lost it gets it back.</summary>
+    private const double RedrawS = 0.5;
+
+    /// <summary>Refreshes that had nothing new to show and were not drawn, since the start.</summary>
+    public long Skipped => Interlocked.Read(ref skipped);
 
     /// <summary>
     /// The window stopped by itself: the display went away, or the graphics card was reset or removed. Raised once,
@@ -143,12 +176,24 @@ public sealed class GlassesWindow : IDisposable
             Log.P($"glasses window: {width}x{height} at {x},{y}" + (display == null ? " (a test window)" : $" on {display.GdiName}"));
 
             IntPtr[] handles = { wake.SafeWaitHandle.DangerousGetHandle(), chain2.FrameLatencyWaitableObject };
+            // After a frame that was not drawn the swap chain will not say it is ready again (nothing was shown), so
+            // the loop waits on a timer instead, half a refresh (a high resolution one: the usual timer ticks only
+            // every 15.6 ms).
+            timer = CreateWaitableTimerExW(IntPtr.Zero, null, CreateWaitableTimerHighResolution, TimerAllAccess);
+            if (timer == IntPtr.Zero) timer = CreateWaitableTimerExW(IntPtr.Zero, null, 0, TimerAllAccess);
+            IntPtr[] idleHandles = { wake.SafeWaitHandle.DangerousGetHandle(), timer };
+            double hz = display?.RefreshHz is double r && r >= 20 ? r : 60;
+            long idleWait = -(long)(1e7 / hz / 2); // 100 ns units, relative
+            bool idle = false;
+            FrameInput? shownLast = null;
+            double shownAt = 0;
             int count = 0;
             double start = Now();
             double lastLook = start;
             while (!stop)
             {
-                uint got = MsgWaitForMultipleObjectsEx(2, handles, 250, QsAllInput, MwmoInputAvailable);
+                if (idle && timer != IntPtr.Zero) SetWaitableTimer(timer, ref idleWait, 0, IntPtr.Zero, IntPtr.Zero, false);
+                uint got = MsgWaitForMultipleObjectsEx(2, idle && timer != IntPtr.Zero ? idleHandles : handles, 250, QsAllInput, MwmoInputAvailable);
                 while (PeekMessageW(out Msg m, IntPtr.Zero, 0, 0, 1))
                 {
                     TranslateMessage(ref m);
@@ -178,6 +223,7 @@ public sealed class GlassesWindow : IDisposable
                     if (w <= 0 || h <= 0) continue;
                     if (target == null || w != bufferWidth || h != bufferHeight)
                     {
+                        shownLast = null;
                         target?.Dispose();
                         target = null;
                         if (bufferWidth != 0)
@@ -194,6 +240,12 @@ public sealed class GlassesWindow : IDisposable
                     }
                     // As late as it can be: the display is ready for this frame now.
                     FrameInput input = frame();
+                    if (SkipUnchanged && now - shownAt < RedrawS && input.SameAs(shownLast))
+                    {
+                        Interlocked.Increment(ref skipped);
+                        idle = true;
+                        continue;
+                    }
                     renderer.Draw(target, w, h, input.Head, input.Panels, input.Options);
                     Result shown = chain.Present(1, PresentFlags.None);
                     if (shown.Failure)
@@ -201,6 +253,9 @@ public sealed class GlassesWindow : IDisposable
                         lost = Gone(shown) ? "the graphics card was reset or removed" : $"the frame could not be shown (0x{shown.Code:X8})";
                         break;
                     }
+                    shownLast = input;
+                    shownAt = now;
+                    idle = false;
                 }
                 catch (SharpGenException e)
                 {
@@ -238,6 +293,8 @@ public sealed class GlassesWindow : IDisposable
             }
             catch (Exception) { }
             target?.Dispose();
+            if (timer != IntPtr.Zero) CloseHandle(timer);
+            timer = IntPtr.Zero;
             chain2?.Dispose();
             chain?.Dispose();
             if (hwnd != IntPtr.Zero) DestroyWindow(hwnd);
@@ -445,6 +502,13 @@ public sealed class GlassesWindow : IDisposable
     private static extern uint MsgWaitForMultipleObjectsEx(uint count, IntPtr[] handles, uint milliseconds, uint wakeMask, uint flags);
     [DllImport("user32.dll")]
     private static extern IntPtr SetThreadDpiAwarenessContext(IntPtr context);
+    private const uint CreateWaitableTimerHighResolution = 0x2, TimerAllAccess = 0x1F0003;
+    [DllImport("kernel32.dll", CharSet = CharSet.Unicode)]
+    private static extern IntPtr CreateWaitableTimerExW(IntPtr attributes, string? name, uint flags, uint access);
+    [DllImport("kernel32.dll")]
+    private static extern bool SetWaitableTimer(IntPtr timer, ref long dueTime, int period, IntPtr routine, IntPtr arg, bool resume);
+    [DllImport("kernel32.dll")]
+    private static extern bool CloseHandle(IntPtr handle);
     [DllImport("kernel32.dll", CharSet = CharSet.Unicode)]
     private static extern IntPtr GetModuleHandleW(string? name);
     [DllImport("gdi32.dll")]

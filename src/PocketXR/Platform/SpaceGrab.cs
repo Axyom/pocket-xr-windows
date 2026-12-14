@@ -11,8 +11,8 @@ namespace PocketXR.Platform;
 /// Pocket XR shortcut.
 ///
 /// Windows tells an app about the mouse in other apps only through a hook into every mouse event on the PC, which
-/// Pocket XR does not install. So the two keys and the pointer's place are looked at 60 times a second instead, and
-/// only while there are floating screens. The wheel cannot be read that way, so resizing with Ctrl+Alt and the wheel
+/// Pocket XR does not install. So the two keys are looked at 15 times a second, and while they are held the pointer's
+/// place 60 times a second, only while there are floating screens. The wheel cannot be read that way, so resizing with Ctrl+Alt and the wheel
 /// (as on the Mac) is left out: Ctrl+Alt+= and Ctrl+Alt+- do it.
 ///
 /// The pointer's travel is taken up over a few ticks, so the Space glides after the hand rather than stepping. A jump
@@ -47,7 +47,7 @@ public sealed class SpaceGrab
         this.enabled = enabled;
         this.move = move;
         this.ended = ended;
-        timer = new DispatcherTimer(DispatcherPriority.Input) { Interval = TimeSpan.FromSeconds(1.0 / 60) };
+        timer = new DispatcherTimer(DispatcherPriority.Input) { Interval = Idle };
         timer.Tick += (_, _) => Tick();
         timer.Start();
     }
@@ -56,12 +56,20 @@ public sealed class SpaceGrab
 
     private static bool Down(int key) => (GetAsyncKeyState(key) & 0x8000) != 0;
 
+    private static readonly TimeSpan Idle = TimeSpan.FromSeconds(1.0 / 15), Moving = TimeSpan.FromSeconds(1.0 / 60);
+
+    private void SetPace(TimeSpan interval)
+    {
+        if (timer.Interval != interval) timer.Interval = interval;
+    }
+
     private void Tick()
     {
         // Ctrl and Alt alone: not with Shift or the Windows key.
         bool held = Down(0x11) && Down(0x12) && !Down(0x10) && !Down(0x5B) && !Down(0x5C);
         if (!held || !enabled() || Pointer.Position is not (int x, int y))
         {
+            SetPace(Idle);
             // What is still owed is passed on at once: the Space ends where the hand put it.
             if (owedYaw != 0 || owedPitch != 0) move(owedYaw, owedPitch);
             owedYaw = owedPitch = 0;
@@ -92,6 +100,7 @@ public sealed class SpaceGrab
                 owedPitch += -dy * DegreesPerPixel;
             }
         }
+        SetPace(Moving);
         last = (x, y);
         if (owedYaw == 0 && owedPitch == 0) return;
         double stepYaw = Math.Abs(owedYaw) < 0.02 ? owedYaw : owedYaw * Take;
