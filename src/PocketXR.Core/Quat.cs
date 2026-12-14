@@ -41,6 +41,9 @@ public struct Quat : IEquatable<Quat>
     /// <summary>A turn of [angle] radians about the right axis (up positive).</summary>
     public static Quat AboutX(double angle) => new(Math.Cos(angle / 2), Math.Sin(angle / 2), 0, 0);
 
+    /// <summary>A turn of [angle] radians about the back axis (a lean to the left positive).</summary>
+    public static Quat AboutZ(double angle) => new(Math.Cos(angle / 2), 0, 0, Math.Sin(angle / 2));
+
     /// <summary>The turn about the world's up axis, radians, left positive.</summary>
     public readonly double Yaw
     {
