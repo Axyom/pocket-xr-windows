@@ -36,8 +36,11 @@ public sealed class GlassesPicture : IDisposable
     /// <summary>The last picture size (as on the desktop) told for each screen, so each change is told once.</summary>
     private (int Width, int Height)?[] told = Array.Empty<(int, int)?>();
 
-    /// <summary>Frames drawn on the glasses a second.</summary>
+    /// <summary>Frames drawn on the glasses a second (fewer than the display's rate while nothing changes).</summary>
     public double Fps => window.Fps;
+
+    /// <summary>Refreshes not drawn since the start, as nothing had changed.</summary>
+    public long Skipped => window.Skipped;
 
     /// <summary>Screens captured and showing a picture.</summary>
     public int Capturing => captures.Count(c => c.Texture != null);
@@ -116,7 +119,12 @@ public sealed class GlassesPicture : IDisposable
         renderer.Layers = windowDepth.Frame(options.WindowDepth > 0 && !options.Mono && GlassesOptics.IsSideBySide(width, height), screens, panels.Length);
         for (int i = 0; i < panels.Length; i++)
             paired[i] = (panels[i], i < captures.Count ? captures[i].Texture : null);
-        return new FrameInput(head, paired, options);
+        // What the textures hold: each capture's count goes up with each new picture (and with a turn of the screen,
+        // which comes with one). Windows cut out for Depth between windows are not counted: then every frame is drawn.
+        long content = 0;
+        foreach (DisplayCapture c in captures) content += c.Version;
+        if (Array.Exists(renderer.Layers, l => l != null)) content = -1;
+        return new FrameInput(head, paired, options, content);
     }
 
     public void Dispose()

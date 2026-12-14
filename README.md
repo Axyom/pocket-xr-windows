@@ -100,7 +100,8 @@ Pocket XR lives in the notification area (the icons by the clock), under a small
   than 3 live.
 - Every control has a key that works in any app, all with Ctrl+Alt: R recentre, S Steady mode, = and - size,
   ] and [ distance, . and , curve, L next layout, D 3D, P pointer to the screen you look at, Space the launcher,
-  K Pocket mode, H hand tracking.
+  K Pocket mode, H hand tracking. Page Up and Page Down bring the screen on the left or right to the middle
+  (in Steady mode too, where holding Ctrl+Alt and moving the mouse also slides the row of screens).
 
 ## What it needs
 

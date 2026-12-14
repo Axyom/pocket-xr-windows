@@ -77,11 +77,10 @@ public sealed class AppController : IAppActions, IHandsHost, IDisposable
     private double modeAskedAt = Now;
     private const double DisplayGoneGraceS = 8.0;
 
-    /// <summary>Head scroll in Steady mode: the row's slide along the canvas, in the canvas's own degrees.</summary>
-    private readonly HeadScroll steadyScroll = new();
-    private double steadyScrollYaw;
-    /// <summary>The canvas is drawn through a narrow lens (see Recompute), so a real degree of slide is fewer of its degrees.</summary>
-    private const double SteadyScrollScale = 0.6;
+    /// <summary>Steady mode: the row's slide along the canvas, by Head scroll or by hand, in the canvas's own degrees.</summary>
+    private readonly SteadyScroll steadyRow = new();
+    /// <summary>When the drawing thread last stepped <see cref="steadyRow"/>.</summary>
+    private double? steadyStepAt;
 
     // What a frame needs, worked out when the settings change and not on every frame. Read by the render thread.
     private readonly object frameGate = new();
@@ -176,7 +175,8 @@ public sealed class AppController : IAppActions, IHandsHost, IDisposable
         State.ControllerAvailable = true; // written and checked by arithmetic; not yet tried with a real controller
         controllerInput = new ControllerInput(Store, State, this);
         controllerInput.Start();
-        grab = new SpaceGrab(() => Store.S.GrabKeys && floating.Count > 0 && !quitting, NudgeSpace);
+        grab = new SpaceGrab(() => Store.S.GrabKeys && floating.Count > 0 && !quitting,
+            (yaw, pitch) => MoveSpace(yaw, pitch, save: false), () => Store.SaveNow());
         // Someone who used the PC helper as its own program: the app takes its jobs over, once, with the switch on.
         if (!Store.S.PhoneHelperMovedOver && PcHost.OldHelper.Present)
         {
@@ -1135,8 +1135,7 @@ public sealed class AppController : IAppActions, IHandsHost, IDisposable
     /// <summary>Head scroll in Steady mode starts from "looking at the middle" again.</summary>
     private void ResetSteadyScroll()
     {
-        steadyScroll.Stop();
-        steadyScrollYaw = 0;
+        steadyRow.Reset();
         headPose?.Recentre(0, false);
     }
 
@@ -1167,23 +1166,30 @@ public sealed class AppController : IAppActions, IHandsHost, IDisposable
             if (scroll != 0)
                 for (int i = 0; i < shown.Length; i++) shown[i].YawDeg += scroll;
         }
-        else if (steady && pose != null && headScroll && shown.Length > 1)
+        else if (steady && shown.Length > 1)
         {
-            // Head scroll in Steady mode: the glasses hold the canvas, and the app still knows which way the head has
-            // turned since Steady mode came on (or the last Recentre). Past the dead zone the row slides along the
-            // canvas, as it does in Smooth Follow. The pose is worked out only to read the turn from it.
-            pose.DrawPose(Now, framePeriod, options);
-            (double yaw, double pitch) = pose.YawPitchDeg;
-            double delta = steadyScroll.Step(-yaw, pitch, framePeriod) * SteadyScrollScale;
+            // Steady mode: the glasses hold the canvas, and the row slides along it, by hand (Ctrl+Alt and the pointer,
+            // the shortcuts) and with Head scroll. For Head scroll the app still knows which way the head has turned
+            // since Steady mode came on (or the last Recentre): the turn itself, not the turn from Smooth Follow's
+            // anchor (see SteadyScroll). The pose is worked out only to read the turn from it.
+            double now = Now;
+            double dt = steadyStepAt is double at ? Math.Clamp(now - at, 0, HeadScroll.MaxStepS) : 0;
+            steadyStepAt = now;
+            bool scrolling = headScroll && pose != null;
+            double yaw = 0, pitch = 0;
+            if (scrolling)
+            {
+                pose!.DrawPose(now, framePeriod, options);
+                (yaw, pitch) = pose.HeadYawPitchDeg;
+            }
             double low = Math.Min(shown[0].YawDeg, shown[^1].YawDeg), high = Math.Max(shown[0].YawDeg, shown[^1].YawDeg);
-            steadyScrollYaw = HeadScroll.Clamp(steadyScrollYaw, delta, low, high);
-            if (steadyScrollYaw != 0)
-                for (int i = 0; i < shown.Length; i++) shown[i].YawDeg += steadyScrollYaw;
+            double slide = steadyRow.Step(yaw, pitch, dt, low, high, scrolling);
+            if (slide != 0)
+                for (int i = 0; i < shown.Length; i++) shown[i].YawDeg += slide;
         }
-        else if (steadyScrollYaw != 0)
+        else
         {
-            steadyScrollYaw = 0;
-            steadyScroll.Stop();
+            steadyStepAt = null;
         }
         return (head, shown, render);
     }
@@ -1446,14 +1452,38 @@ public sealed class AppController : IAppActions, IHandsHost, IDisposable
         settings.SetSteady(on);
     }
 
-    public void NudgeSpace(double yawDeg, double pitchDeg)
+    public void NudgeSpace(double yawDeg, double pitchDeg) => MoveSpace(yawDeg, pitchDeg, save: true);
+
+    /// <summary>
+    /// The whole Space moved by hand, kept within reach (SpaceReach). In Steady mode the glasses hold the picture, so
+    /// the row slides along it instead. [save] false leaves the settings file to be written when the move ends
+    /// (Ctrl+Alt and the pointer move it 60 times a second).
+    /// </summary>
+    private void MoveSpace(double yawDeg, double pitchDeg, bool save)
     {
-        if (State.Steady) return;
-        Store.Update(s =>
+        if (State.Steady)
         {
-            s.OffsetYawDeg += yawDeg;
-            s.OffsetPitchDeg += pitchDeg;
-        });
+            steadyRow.Slide(yawDeg * SteadyScroll.Scale);
+            return;
+        }
+        PanelPlacement[] now = placements;
+        Store.Update(s => (s.OffsetYawDeg, s.OffsetPitchDeg) = SpaceReach.Move(now, s.OffsetYawDeg, s.OffsetPitchDeg, yawDeg, pitchDeg), save);
+    }
+
+    /// <summary>The screen next to the middle one, on the left ([step] -1) or the right (+1), to the middle of the view.</summary>
+    private void ScreenToMiddle(int step)
+    {
+        PanelPlacement[] now = placements;
+        if (now.Length < 2) return;
+        if (State.Steady)
+        {
+            steadyRow.SlideToNext(now.Select(p => p.YawDeg).ToArray(), step);
+            return;
+        }
+        // The screen nearest the middle of the view, then its neighbour that way (left is positive yaw).
+        double[] yaws = now.Select(p => p.YawDeg).ToArray();
+        double? to = SteadyScroll.NextStop(yaws, 0, step);
+        if (to is double slide) MoveSpace(slide, 0, save: true);
     }
 
     public void NudgeScreen(int index, double yawDeg, double pitchDeg)
@@ -1879,6 +1909,7 @@ public sealed class AppController : IAppActions, IHandsHost, IDisposable
     {
         if (quitting) return;
         quitting = true;
+        Store.SaveNow();
         // The PC's own screen back before anything else goes.
         RestorePcScreen("Pocket XR is stopping");
         // Nothing of Pocket XR's is left over the PC's screen.
@@ -2024,6 +2055,8 @@ public sealed class AppController : IAppActions, IHandsHost, IDisposable
             case "moreCurve": Adjust(SpaceAdjust.MoreCurve); break;
             case "lessCurve": Adjust(SpaceAdjust.LessCurve); break;
             case "layout": Adjust(SpaceAdjust.NextLayout); break;
+            case "rowLeft": ScreenToMiddle(-1); break;
+            case "rowRight": ScreenToMiddle(1); break;
             case "depth": Store.Update(s => s.Want3D = !s.Want3D); break;
             case "pointer": PointerToLookedScreen(); break;
             case "quit": Log.P("shortcut: quit and put the screens back"); Quit(); break;

@@ -608,7 +608,7 @@ public static class SettingsPanes
                 () => store.S.Shortcuts, v => store.Update(s => s.Shortcuts = v)),
             Kit.Divider(),
             SettingsParts.ToggleRow(b, "Move the screens with the pointer",
-                "Hold Ctrl and Alt: moving the pointer carries the screens with it.",
+                "Hold Ctrl and Alt: moving the pointer carries the screens with it. In Steady mode it slides the row of screens left and right.",
                 () => store.S.GrabKeys, v => store.Update(s => s.GrabKeys = v)),
             Kit.Divider(),
             SettingsParts.ToggleRow(b, "Open the control panel when Pocket XR starts",

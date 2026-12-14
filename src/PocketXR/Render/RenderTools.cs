@@ -1,8 +1,10 @@
 using System;
 using System.Collections.Generic;
+using System.Diagnostics;
 using System.Globalization;
 using System.IO;
 using System.IO.Compression;
+using System.Linq;
 using System.Runtime.InteropServices;
 using System.Threading;
 using PocketXR.Core;
@@ -344,6 +346,105 @@ public static class RenderTools
         {
             foreach (DisplayCapture c in captures) c.Dispose();
         }
+    }
+
+    // MARK: - --perf-test
+
+    /// <summary>
+    /// What drawing the Space costs this PC, for a slow laptop's sake (SHINEx9, December 2026). A test window
+    /// (960x540, not topmost, in the corner of the display the pointer is on) draws three panels from live
+    /// captures of this PC's other displays, with the head still, for [seconds] with every refresh drawn (as up
+    /// to 0.4.23) and then for [seconds] with unchanged frames skipped. For each it prints this process's
+    /// processor time, the frames drawn and skipped, and the captures' pictures and full-picture copies. Then
+    /// the cost of the checks the app makes four times a second.
+    /// Nothing that is on a screen is saved or printed.
+    /// </summary>
+    public static int PerfTest(double seconds)
+    {
+        seconds = Math.Clamp(seconds, 2, 60);
+        List<DisplayInfo> displays = Displays.List();
+        // The window goes on the display the pointer is on, so the captures (of the others) have no pointer: as with
+        // most floating screens most of the time.
+        DisplayInfo? main = Pointer.Position is (int px, int py) ? displays.Find(d => d.Contains(px, py)) : null;
+        main ??= Displays.Own(displays);
+        if (main == null)
+        {
+            Console.WriteLine("No display.");
+            return 1;
+        }
+        const int width = 960, height = 540;
+        int x = main.X + main.Width - width - 40, y = main.Y + main.Height - height - 80;
+        using GpuDevice gpu = GpuDevice.ForDisplay(main);
+        using var renderer = new Renderer(gpu);
+        var captures = new List<DisplayCapture>();
+        // Not the display the test window is on: its own frames would be new pictures, and each a reason to draw again.
+        foreach (DisplayInfo d in displays.Where(d => d.GdiName != main.GdiName))
+        {
+            var c = new DisplayCapture(gpu, d);
+            c.Start();
+            captures.Add(c);
+        }
+        if (captures.Count == 0)
+        {
+            Console.WriteLine("Only one display: nothing to capture apart from the test window's own.");
+            return 1;
+        }
+        try
+        {
+            PanelPlacement[] placements = SpaceLayout.Arrange(ArrangeLayout.Row, new[] { 16.0 / 9, 16.0 / 9, 16.0 / 9 },
+                SpaceLayout.DefaultWidthDeg, SpaceLayout.DefaultDistance, 0);
+            var look = new RenderOptions { Focused = 1 };
+            FrameInput Frame()
+            {
+                var panels = new (PanelPlacement, ID3D11ShaderResourceView?)[placements.Length];
+                long content = 0;
+                foreach (DisplayCapture c in captures) content += c.Version;
+                for (int i = 0; i < panels.Length; i++) panels[i] = (placements[i], captures[i % captures.Count].Texture);
+                return new FrameInput(Quat.Identity, panels, look, content);
+            }
+            Console.WriteLine($"Perf test on {gpu.AdapterName}, {captures.Count} display(s) captured, main at {main.RefreshHz:0} Hz, {Environment.ProcessorCount} logical processors.");
+            using (GlassesWindow window = GlassesWindow.Windowed(x, y, width, height, renderer, Frame))
+            {
+                Thread.Sleep(1500); // the captures' first pictures, the window shown
+                foreach (bool skip in new[] { false, true })
+                {
+                    window.SkipUnchanged = skip;
+                    Thread.Sleep(300);
+                    Process me = Process.GetCurrentProcess();
+                    TimeSpan cpu0 = me.TotalProcessorTime;
+                    long frames0 = window.Frames, skipped0 = window.Skipped;
+                    long pictures0 = captures.Sum(c => c.Frames), copies0 = captures.Sum(c => c.Copies);
+                    var clock = Stopwatch.StartNew();
+                    while (clock.Elapsed.TotalSeconds < seconds && window.Running) Thread.Sleep(50);
+                    double ran = clock.Elapsed.TotalSeconds;
+                    me.Refresh();
+                    double cpuMs = (me.TotalProcessorTime - cpu0).TotalMilliseconds;
+                    long frames = window.Frames - frames0, skipped = window.Skipped - skipped0;
+                    long pictures = captures.Sum(c => c.Frames) - pictures0, copies = captures.Sum(c => c.Copies) - copies0;
+                    Console.WriteLine(FormattableString.Invariant(
+                        $"  {(skip ? "unchanged frames skipped" : "every refresh drawn     ")}: processor {cpuMs / ran / 10:0.0} % of one core, ")
+                        + FormattableString.Invariant($"{frames / ran:0.0} frames drawn a second, {skipped / ran:0.0} skipped, ")
+                        + FormattableString.Invariant($"{pictures / ran:0.0} new pictures and {copies / ran:0.0} full copies a second"));
+                }
+            }
+        }
+        finally
+        {
+            foreach (DisplayCapture c in captures) c.Dispose();
+        }
+        // The app's own checks, four times a second (AppController.Tick).
+        void Time(string what, int each, Action act)
+        {
+            act();
+            var clock = Stopwatch.StartNew();
+            const int n = 20;
+            for (int i = 0; i < n; i++) act();
+            double ms = clock.Elapsed.TotalMilliseconds / n;
+            Console.WriteLine(FormattableString.Invariant($"  {what}: {ms:0.00} ms, every {each} tick(s): {ms * 4 / each:0.0} ms a second"));
+        }
+        Time("list USB devices and look for glasses", 4, () => Glasses.Detect(UsbDevices.List()));
+        Time("list the displays", 1, () => Displays.List());
+        return 0;
     }
 
     // MARK: - Checks that show a little or nothing
