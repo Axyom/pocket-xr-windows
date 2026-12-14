@@ -154,6 +154,19 @@ public static class SpaceLayout
         return result;
     }
 
+    /// <summary>
+    /// Steady mode's slide for a recentre (positive moves the row left): with [bigger] 1 (the leftmost) or 2 (the
+    /// rightmost) of SteadyRow's [panels] drawn bigger, the one that brings it in front; otherwise 0, the row's middle
+    /// in front. dann1551 (December 2026): with one screen bigger and the other off to the side, Recenter put the
+    /// middle of the two in front, so he had to guess where to look before recentring.
+    /// </summary>
+    public static double SteadyFrontSlideDeg(IReadOnlyList<PanelPlacement> panels, int bigger)
+    {
+        if (panels.Count < 2 || bigger is not (1 or 2)) return 0;
+        double yaw = bigger == 1 ? panels[0].YawDeg : panels[panels.Count - 1].YawDeg;
+        return double.IsFinite(yaw) ? -yaw : 0;
+    }
+
     /// <summary>The middle of the row, for a recentre: 0 with the middle screen ahead.</summary>
     public static double MiddleYawDeg(IReadOnlyList<PanelPlacement> panels)
     {

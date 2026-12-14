@@ -873,6 +873,11 @@ public sealed class SpaceSettings : IEquatable<SpaceSettings>
         if (SpaceSettingsJson.Has(c, "steadyGapDeg", out v)) s.SteadyGapDeg = SpaceSettingsJson.Double(v);
         if (SpaceSettingsJson.Has(c, "steadyBigger", out v)) s.SteadyBigger = SpaceSettingsJson.Int(v);
         if (SpaceSettingsJson.Has(c, "steadyOtherShare", out v)) s.SteadyOtherShare = SpaceSettingsJson.Double(v);
+        // dann1551's own build (Level 11, December 2026) saved the same choice in this file as steadyMain (0 same size,
+        // 1 left bigger, 2 right bigger) and steadySideScale (the other screens' share): taken when the file has none
+        // of ours, so moving to this build keeps his sizes. Saving then writes ours.
+        if (!SpaceSettingsJson.Has(c, "steadyBigger", out _) && SpaceSettingsJson.Has(c, "steadyMain", out v)) s.SteadyBigger = SpaceSettingsJson.Int(v);
+        if (!SpaceSettingsJson.Has(c, "steadyOtherShare", out _) && SpaceSettingsJson.Has(c, "steadySideScale", out v)) s.SteadyOtherShare = SpaceSettingsJson.Double(v);
         if (SpaceSettingsJson.Has(c, "screenYawDeg", out v)) s.ScreenYawDeg = SpaceSettingsJson.Doubles(v);
         if (SpaceSettingsJson.Has(c, "screenPitchDeg", out v)) s.ScreenPitchDeg = SpaceSettingsJson.Doubles(v);
         return s;

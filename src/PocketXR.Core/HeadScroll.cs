@@ -190,13 +190,16 @@ public sealed class SteadyScroll
         return -at[next];
     }
 
-    /// <summary>Back to the middle at once (Steady mode on or off, a recentre).</summary>
-    public void Reset()
+    /// <summary>
+    /// Back to the start at once (Steady mode on or off, a recentre): the middle of the row, or with [yawDeg] that
+    /// slide (positive moves the row left), as for a bigger screen brought in front.
+    /// </summary>
+    public void Reset(double yawDeg = 0)
     {
         lock (gate)
         {
             head.Stop();
-            yaw = 0;
+            yaw = double.IsFinite(yawDeg) ? yawDeg : 0;
             pending = 0;
         }
     }
