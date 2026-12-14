@@ -351,18 +351,22 @@ public static class RenderTools
     // MARK: - --perf-test
 
     /// <summary>
-    /// What drawing the Space costs this PC, for a slow laptop's sake (SHINEx9, December 2026). A test window (960x540,
-    /// not topmost, in the main display's corner) draws three panels from live captures of this PC's displays, with
-    /// the head still, for [seconds] with every refresh drawn (as up to 0.4.23) and then for [seconds] with unchanged
-    /// frames skipped. For each it prints this process's processor time, the frames drawn and skipped, and the
-    /// captures' pictures and full-picture copies. Then the cost of the checks the app makes four times a second.
+    /// What drawing the Space costs this PC, for a slow laptop's sake (SHINEx9, December 2026). A test window
+    /// (960x540, not topmost, in the corner of the display the pointer is on) draws three panels from live
+    /// captures of this PC's other displays, with the head still, for [seconds] with every refresh drawn (as up
+    /// to 0.4.23) and then for [seconds] with unchanged frames skipped. For each it prints this process's
+    /// processor time, the frames drawn and skipped, and the captures' pictures and full-picture copies. Then
+    /// the cost of the checks the app makes four times a second.
     /// Nothing that is on a screen is saved or printed.
     /// </summary>
     public static int PerfTest(double seconds)
     {
         seconds = Math.Clamp(seconds, 2, 60);
         List<DisplayInfo> displays = Displays.List();
-        DisplayInfo? main = Displays.Own(displays);
+        // The window goes on the display the pointer is on, so the captures (of the others) have no pointer: as with
+        // most floating screens most of the time.
+        DisplayInfo? main = Pointer.Position is (int px, int py) ? displays.Find(d => d.Contains(px, py)) : null;
+        main ??= Displays.Own(displays);
         if (main == null)
         {
             Console.WriteLine("No display.");
