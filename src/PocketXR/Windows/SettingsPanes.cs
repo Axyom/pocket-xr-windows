@@ -38,7 +38,7 @@ public static class SettingsPanes
         yield return SettingsSpacePreview.Card(store, state, b);
         yield return ScreensCard(store, state, actions, b);
         yield return ShapeCard(store, state, actions, b);
-        yield return PresetsCard(store, b, show);
+        yield return PresetsCard(store, state, b, show);
     }
 
     private static FrameworkElement ScreensCard(SettingsStore store, AppState state, IAppActions actions, Binder b)
@@ -221,7 +221,7 @@ public static class SettingsPanes
             new PxButton("Recentre", Glyph.Recentre, ButtonKind.Primary, actions.Recentre)));
 
     /// <summary>The saved arrangements: use one, rename it, delete it, or save the Space as it is now.</summary>
-    private static FrameworkElement PresetsCard(SettingsStore store, Binder b, SettingsShow show)
+    private static FrameworkElement PresetsCard(SettingsStore store, AppState state, Binder b, SettingsShow show)
     {
         Guid? editing = show.Renaming;
 
@@ -286,7 +286,7 @@ public static class SettingsPanes
         {
             if (store.S.Presets.Count == 0)
             {
-                yield return Kit.Note("None saved yet. Save the Space as it is now and come back to it with one click, here or from the control panel.");
+                yield return Kit.Note("None saved yet. Save the Space as it is now, Steady mode's size and bigger screen too, and come back to it with one click, here, from the control panel or with Ctrl+Alt+Home.");
                 yield return Kit.Divider();
             }
             foreach (SpacePreset p in store.S.Presets)
@@ -316,7 +316,7 @@ public static class SettingsPanes
                     yield return new SettingsRow(preset.Name, Describe(preset.Layout, preset.WidthDeg, preset.Distance, preset.Curve), trailing);
                     own.Add(() =>
                     {
-                        bool current = store.S.Matches(preset);
+                        bool current = store.S.Matches(preset, state.Steady);
                         inUse.Visibility = current ? Visibility.Visible : Visibility.Collapsed;
                         use.IsEnabled = !current;
                     });
@@ -330,7 +330,7 @@ public static class SettingsPanes
         }
 
         return SettingsParts.LiveCard(b, "Saved arrangements",
-            () => string.Join("|", store.S.Presets.Select(p => p.Id + p.Name)) + "#" + editing + "#" + store.S.Screens,
+            () => string.Join("|", store.S.Presets.Select(p => p.Id + p.Name)) + "#" + editing + "#" + store.S.Screens + "#" + state.Steady,
             Rows);
     }
 
@@ -572,6 +572,15 @@ public static class SettingsPanes
             SettingsParts.Show(!state.DriverReady, help);
         });
         yield return Kit.Card("Floating screens", driver, help);
+
+        // Break reminders (BreakReminder), off at first.
+        int[] breakChoices = BreakReminder.Choices;
+        yield return Kit.Card("Breaks",
+            new SettingsRow("Break reminder",
+                "A short note in the glasses after this long wearing them. A few minutes with the glasses unplugged or Pocket XR stopped counts as a break.",
+                new Segmented(b, "Break reminder", breakChoices.Select(BreakReminder.Title).ToList(),
+                    () => Array.IndexOf(breakChoices, BreakReminder.Nearest(store.S.BreakMinutes)),
+                    i => store.Update(s => s.BreakMinutes = breakChoices[i]))));
 
         yield return Kit.Card("Experimental",
             SettingsParts.ToggleRow(b, "Head tracking for XREAL Air, XBX A01 and VITURE (USB HID)", "Untested on a PC.",

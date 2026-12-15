@@ -36,6 +36,9 @@ public sealed class AppController : IAppActions, IHandsHost, IDisposable
     private ControllerInput? controllerInput;
     private SpaceGrab? grab;
     private EdgeHint? edgeHint;
+    /// <summary>A short note in the glasses: a break reminder, or the saved arrangement a shortcut put.</summary>
+    private GlassesNote? note;
+    private readonly BreakReminder breaks = new();
     private HandTracking? hands;
     private bool panelShownBeforePocket;
     // "Let my phone stream this PC": this PC's own host, the phone link (the PC helper's jobs) and the sound keeper.
@@ -1266,6 +1269,13 @@ public sealed class AppController : IAppActions, IHandsHost, IDisposable
         TrackPointer();
         PublishDisplayTiles();
         UpdateEdgeHint();
+        int breakMinutes = Store.S.BreakMinutes;
+        if (breaks.Tick(Now, picture != null, breakMinutes))
+        {
+            (string title, string line) = BreakReminder.Words(breakMinutes);
+            Log.P($"break reminder: {breakMinutes} minutes of wearing the glasses");
+            ShowNote(title, line, BreakReminder.ShowSeconds);
+        }
         State.Fps = picture?.Fps ?? 0;
         State.Capturing = picture?.Capturing ?? 0;
         if (headPose is HeadPose pose && fusion is HeadFusion f)
@@ -1337,6 +1347,44 @@ public sealed class AppController : IAppActions, IHandsHost, IDisposable
     {
         (double yaw, double pitch) = pose.YawPitchDeg;
         return Quat.AboutY(yaw * Math.PI / 180) * Quat.AboutX(pitch * Math.PI / 180);
+    }
+
+    /// <summary>
+    /// The next saved arrangement (Ctrl+Alt+Home), in the order they were saved, after the one in use now; its name
+    /// shows in the glasses. In Steady mode it puts Steady mode's row as saved (size, gap, bigger screen).
+    /// </summary>
+    private void NextArrangement()
+    {
+        List<SpacePreset> saved = Store.S.Presets;
+        if (saved.Count == 0)
+        {
+            ShowNote("No saved arrangements yet", "Save one from the control panel's Arrangement button or in Settings, Space.", 5);
+            return;
+        }
+        bool steady = State.Steady;
+        int now = saved.FindIndex(p => Store.S.Matches(p, steady));
+        int next = (now + 1) % saved.Count;
+        SpacePreset preset = saved[next].Copy();
+        Store.Update(s => s.Apply(preset));
+        Log.P($"shortcut: saved arrangement {next + 1} of {saved.Count}");
+        ShowNote(preset.Name, $"Saved arrangement {next + 1} of {saved.Count}", 2.5);
+    }
+
+    /// <summary>A note at the top of the screen in front: the one the pointer is on, else Windows' main floating
+    /// screen, else the first; the PC's screen when the glasses show that. Nothing when there is no Space.</summary>
+    private void ShowNote(string title, string line, double seconds)
+    {
+        DisplayInfo? screen = null;
+        if (floating.Count > 0)
+        {
+            int main = MainDisplay.FloatingIndex(Store.S.MainScreen, floating.Count);
+            int i = pointerScreen is int p && p < floating.Count ? p : main >= 0 && main < floating.Count ? main : 0;
+            screen = floating[i];
+        }
+        else if (mirrored is DisplayInfo m) screen = m;
+        if (screen is not DisplayInfo on) return;
+        note ??= new GlassesNote();
+        note.Show(on, title, line, seconds);
     }
 
     /// <summary>The pointer goes to the screen the head points at, where it points.</summary>
@@ -1957,6 +2005,7 @@ public sealed class AppController : IAppActions, IHandsHost, IDisposable
         // Nothing of Pocket XR's is left over the PC's screen.
         pocket?.Set(false);
         edgeHint?.Close();
+        note?.Close();
         grab?.Stop();
         controllerInput?.Stop();
         launcher?.Close();
@@ -2097,6 +2146,7 @@ public sealed class AppController : IAppActions, IHandsHost, IDisposable
             case "moreCurve": Adjust(SpaceAdjust.MoreCurve); break;
             case "lessCurve": Adjust(SpaceAdjust.LessCurve); break;
             case "layout": Adjust(SpaceAdjust.NextLayout); break;
+            case "arrangement": NextArrangement(); break;
             case "rowLeft": ScreenToMiddle(-1); break;
             case "rowRight": ScreenToMiddle(1); break;
             case "depth": Store.Update(s => s.Want3D = !s.Want3D); break;
