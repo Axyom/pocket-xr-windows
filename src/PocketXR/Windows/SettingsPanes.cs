@@ -573,6 +573,15 @@ public static class SettingsPanes
         });
         yield return Kit.Card("Floating screens", driver, help);
 
+        // Break reminders (BreakReminder), off at first.
+        int[] breakChoices = BreakReminder.Choices;
+        yield return Kit.Card("Breaks",
+            new SettingsRow("Break reminder",
+                "A short note in the glasses after this long wearing them. A few minutes with the glasses unplugged or Pocket XR stopped counts as a break.",
+                new Segmented(b, "Break reminder", breakChoices.Select(BreakReminder.Title).ToList(),
+                    () => Array.IndexOf(breakChoices, BreakReminder.Nearest(store.S.BreakMinutes)),
+                    i => store.Update(s => s.BreakMinutes = breakChoices[i]))));
+
         yield return Kit.Card("Experimental",
             SettingsParts.ToggleRow(b, "Head tracking for XREAL Air, XBX A01 and VITURE (USB HID)", "Untested on a PC.",
                 () => store.S.HidTracking, v => store.Update(s => s.HidTracking = v)),

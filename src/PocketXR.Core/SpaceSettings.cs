@@ -451,6 +451,9 @@ public sealed class SpaceSettings : IEquatable<SpaceSettings>
     public List<double>? ReadabilityBeforeScreenPitchDeg;
     /// <summary>The PC helper as its own program has been moved over to the app once (Windows).</summary>
     public bool PhoneHelperMovedOver = false;
+    /// <summary>Break reminders (BreakReminder): a note in the glasses after this many minutes of wearing them, 0 off.
+    /// Windows only for now.</summary>
+    public int BreakMinutes = 0;
 
     public SpaceSettings() { }
 
@@ -508,6 +511,7 @@ public sealed class SpaceSettings : IEquatable<SpaceSettings>
             s.SteadyGapDeg = Held(s.SteadyGapDeg, SteadyGapRange);
             if (s.SteadyBigger is < 0 or > 2) s.SteadyBigger = 0;
             s.SteadyOtherShare = Held(s.SteadyOtherShare, SteadyOtherShareRange);
+            s.BreakMinutes = BreakReminder.Nearest(s.BreakMinutes);
             if (s.PinnedApps.Count > MaxPinnedApps) s.PinnedApps = s.PinnedApps.Take(MaxPinnedApps).ToList();
             return s;
         }
@@ -644,6 +648,7 @@ public sealed class SpaceSettings : IEquatable<SpaceSettings>
         GlassesOnlyPcOff = other.GlassesOnlyPcOff;
         PhoneStreamsPc = other.PhoneStreamsPc;
         PhoneHelperMovedOver = other.PhoneHelperMovedOver;
+        BreakMinutes = other.BreakMinutes;
         Readability = other.Readability;
         ReadabilityBeforeScreens = other.ReadabilityBeforeScreens;
         ReadabilityBeforeWidthDeg = other.ReadabilityBeforeWidthDeg;
@@ -676,7 +681,7 @@ public sealed class SpaceSettings : IEquatable<SpaceSettings>
             && ReadabilityBeforeWidthDeg == other.ReadabilityBeforeWidthDeg
             && SpaceSettingsJson.SameList(ReadabilityBeforeScreenYawDeg, other.ReadabilityBeforeScreenYawDeg)
             && SpaceSettingsJson.SameList(ReadabilityBeforeScreenPitchDeg, other.ReadabilityBeforeScreenPitchDeg)
-            && PhoneHelperMovedOver == other.PhoneHelperMovedOver;
+            && PhoneHelperMovedOver == other.PhoneHelperMovedOver && BreakMinutes == other.BreakMinutes;
     }
 
     public override bool Equals(object? obj) => obj is SpaceSettings s && Equals(s);
@@ -770,6 +775,7 @@ public sealed class SpaceSettings : IEquatable<SpaceSettings>
             ("phoneStreamsPc", x => x.WriteBooleanValue(PhoneStreamsPc)),
             ("readability", x => x.WriteBooleanValue(Readability)),
             ("phoneHelperMovedOver", x => x.WriteBooleanValue(PhoneHelperMovedOver)),
+            ("breakMinutes", x => x.WriteNumberValue(BreakMinutes)),
         };
         // What Readability changed, only while it is on.
         if (ReadabilityBeforeScreens is int rs) entries.Add(("readabilityBeforeScreens", x => x.WriteNumberValue(rs)));
@@ -854,6 +860,7 @@ public sealed class SpaceSettings : IEquatable<SpaceSettings>
         if (SpaceSettingsJson.Has(c, "readabilityBeforeScreenYawDeg", out v)) s.ReadabilityBeforeScreenYawDeg = SpaceSettingsJson.Doubles(v);
         if (SpaceSettingsJson.Has(c, "readabilityBeforeScreenPitchDeg", out v)) s.ReadabilityBeforeScreenPitchDeg = SpaceSettingsJson.Doubles(v);
         if (SpaceSettingsJson.Has(c, "phoneHelperMovedOver", out v)) s.PhoneHelperMovedOver = SpaceSettingsJson.Bool(v);
+        if (SpaceSettingsJson.Has(c, "breakMinutes", out v)) s.BreakMinutes = SpaceSettingsJson.Int(v);
         if (SpaceSettingsJson.Has(c, "pinnedApps", out v))
         {
             if (v.ValueKind != JsonValueKind.Array) throw new JsonException("pinnedApps is not a list");

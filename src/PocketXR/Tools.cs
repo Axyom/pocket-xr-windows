@@ -35,6 +35,7 @@ public static class Tools
         {
             PocketMode.Pictures(folder);
             EdgeHint.Pictures(folder);
+            GlassesNote.Pictures(folder);
         }
         Console.WriteLine($"Pictures are in {Path.GetFullPath(folder)}");
         return 0;

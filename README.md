@@ -31,7 +31,8 @@ Pocket XR lives in the notification area (the icons by the clock), under a small
   Steady mode is remembered: if it was on, it comes back on when the glasses connect.
 - **Settings**: a live picture of your Space, eye distance, brightness, the glow around the screen you look at, edge
   fade, tracking (Body Anchor or Smooth Follow), head scroll, the tracking readings, a Glasses report, settings saved
-  to and restored from a file, open when you sign in.
+  to and restored from a file, open when you sign in, and a break reminder (a short note in the glasses after 20, 30,
+  45 or 60 minutes of wearing them; off at first).
 - **Taps on the glasses** (Settings, Head tracking; off by default; untested with real taps): tap the frame twice to
   recentre, three times for the next layout (the closest to the Steam Deck's "switch view": the layout is the one view
   change every model has, the same as Ctrl+Alt+L). Read from the glasses' own motion sensor, for every model whose head
@@ -99,7 +100,7 @@ Pocket XR lives in the notification area (the icons by the clock), under a small
   time). PC screens 4 to 6 are on ports 51989, 52989 and 53989 (50989 is this app's own host). Untested with more
   than 3 live.
 - Every control has a key that works in any app, all with Ctrl+Alt: R recentre, S Steady mode, = and - size,
-  ] and [ distance, . and , curve, L next layout, D 3D, P pointer to the screen you look at, Space the launcher,
+  ] and [ distance, . and , curve, L next layout, Home next saved arrangement (its name shows in the glasses), D 3D, P pointer to the screen you look at, Space the launcher,
   K Pocket mode, H hand tracking. Page Up and Page Down bring the screen on the left or right to the middle
   (in Steady mode too, where holding Ctrl+Alt and moving the mouse also slides the row of screens).
 

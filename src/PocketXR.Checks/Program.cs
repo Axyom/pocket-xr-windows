@@ -23,6 +23,7 @@ PhoneScreensChecks.Run();
 PcScreenOffChecks.Run();
 GlassesOffDesktopChecks.Run();
 WindowDepthChecks.Run();
+BreakChecks.Run();
 
 Console.WriteLine(Check.Failures == 0
     ? $"core checks: all {Check.Checks} passed"

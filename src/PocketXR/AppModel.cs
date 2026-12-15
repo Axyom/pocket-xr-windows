@@ -337,6 +337,9 @@ public sealed record Shortcut(string Id, string Title, ShortcutKeys Usual, bool 
         new("moreCurve", "More curve", ShortcutKeys.CtrlAlt(0xBE), true),
         new("lessCurve", "Less curve", ShortcutKeys.CtrlAlt(0xBC), true),
         new("layout", "Next layout", ShortcutKeys.CtrlAlt(0x4C)),
+        // The saved arrangements in turn, the name shown in the glasses (dann1551's own build had three on Ctrl+Alt+7, 8
+        // and 9; digits are AltGr's braces on German keyboards, so one key steps through them instead).
+        new("arrangement", "Next saved arrangement", ShortcutKeys.CtrlAlt(0x24)),
         // The screen on either side to the middle, in Steady mode too, where Ctrl+Alt and the pointer slide the row
         // (SHINEx9, December 2026). Page Up and Down, not the arrows: Ctrl+Alt and an arrow turns the screen on some
         // Intel graphics.
