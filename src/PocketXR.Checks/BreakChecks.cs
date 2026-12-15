@@ -79,5 +79,35 @@ public static class BreakChecks
         Check.That(a.Presets.Count == 2 && a.Matches(a.Presets[1]) && !a.Matches(a.Presets[0]), "arrangements: the second is in use");
         a.Apply(a.Presets[0]);
         Check.That(a.Matches(a.Presets[0]) && a.Layout == ArrangeLayout.Row && a.WidthDeg == 40, "arrangements: the first put back");
+
+        // Steady mode's row is saved too, put back, and what counts as in use in Steady mode.
+        var st = new SpaceSettings();
+        st.SteadyZoom = 1.2;
+        st.SteadyBigger = 1;
+        st.SteadyOtherShare = 0.6;
+        st.SaveArrangement();
+        st.SteadyZoom = 0.8;
+        st.SteadyBigger = 0;
+        st.SaveArrangement();
+        SpacePreset first = st.Presets[0];
+        Check.That(first.HasSteady && first.SteadyZoom == 1.2 && first.SteadyBigger == 1 && first.SteadyOtherShare == 0.6,
+            "arrangements: Steady mode's row saved");
+        Check.That(st.Matches(st.Presets[1], true) && !st.Matches(first, true), "arrangements: in Steady mode the second is in use");
+        st.Apply(first);
+        Check.That(st.SteadyZoom == 1.2 && st.SteadyBigger == 1 && st.SteadyOtherShare == 0.6 && st.Matches(first, true),
+            "arrangements: Steady mode's row put back");
+        SpaceSettings again = SpaceSettings.Decode(st.Encode());
+        Check.That(again == st && again.Presets[0].SteadyZoom == 1.2, "arrangements: Steady values kept in the file");
+        // One saved before 0.4.29 has none: Steady mode stays as it is and it is never in use there.
+        var old = new SpacePreset(name: "Old", layout: ArrangeLayout.Row, widthDeg: 40, distance: 1.4, curve: 0);
+        st.Apply(old);
+        Check.That(!old.HasSteady && st.SteadyZoom == 1.2 && st.SteadyBigger == 1 && !st.Matches(old, true),
+            "arrangements: an older one leaves Steady mode as it is");
+        using (var doc = System.Text.Json.JsonDocument.Parse(new SpaceSettings { Presets = { old } }.Encode()))
+        {
+            System.Text.Json.JsonElement saved = doc.RootElement.GetProperty("presets")[0];
+            Check.That(!saved.TryGetProperty("steadyZoom", out _) && !saved.TryGetProperty("steadyBigger", out _),
+                "arrangements: no Steady keys written for an older one");
+        }
     }
 }

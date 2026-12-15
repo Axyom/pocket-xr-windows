@@ -224,6 +224,15 @@ public sealed class SpacePreset : IEquatable<SpacePreset>
     /// <summary>Single screens moved by hand when this was saved (null in one saved before that could be done).</summary>
     public List<double>? ScreenYawDeg;
     public List<double>? ScreenPitchDeg;
+    /// <summary>Steady mode's row when this was saved: its size, the gap, the bigger screen and the others' share (null in
+    /// one saved before 0.4.29, which leaves Steady mode as it is). Windows only; the Mac ignores these keys.</summary>
+    public double? SteadyZoom;
+    public double? SteadyGapDeg;
+    public int? SteadyBigger;
+    public double? SteadyOtherShare;
+
+    /// <summary>Steady mode's values were saved with this one.</summary>
+    public bool HasSteady => SteadyZoom != null;
 
     /// <summary>[id] left out (or null) makes a new one, as the Mac's UUID() default does.</summary>
     public SpacePreset(
@@ -245,7 +254,10 @@ public sealed class SpacePreset : IEquatable<SpacePreset>
 
     /// <summary>A copy that shares nothing with this one.</summary>
     public SpacePreset Copy() =>
-        new(Id, Name, Layout, WidthDeg, Distance, Curve, OffsetYawDeg, OffsetPitchDeg, ScreenYawDeg, ScreenPitchDeg);
+        new(Id, Name, Layout, WidthDeg, Distance, Curve, OffsetYawDeg, OffsetPitchDeg, ScreenYawDeg, ScreenPitchDeg)
+        {
+            SteadyZoom = SteadyZoom, SteadyGapDeg = SteadyGapDeg, SteadyBigger = SteadyBigger, SteadyOtherShare = SteadyOtherShare,
+        };
 
     public bool Equals(SpacePreset? other)
     {
@@ -253,7 +265,9 @@ public sealed class SpacePreset : IEquatable<SpacePreset>
         return Id == other.Id && Name == other.Name && Layout == other.Layout && WidthDeg == other.WidthDeg
             && Distance == other.Distance && Curve == other.Curve && OffsetYawDeg == other.OffsetYawDeg
             && OffsetPitchDeg == other.OffsetPitchDeg && SpaceSettingsJson.SameList(ScreenYawDeg, other.ScreenYawDeg)
-            && SpaceSettingsJson.SameList(ScreenPitchDeg, other.ScreenPitchDeg);
+            && SpaceSettingsJson.SameList(ScreenPitchDeg, other.ScreenPitchDeg)
+            && SteadyZoom == other.SteadyZoom && SteadyGapDeg == other.SteadyGapDeg && SteadyBigger == other.SteadyBigger
+            && SteadyOtherShare == other.SteadyOtherShare;
     }
 
     public override bool Equals(object? obj) => obj is SpacePreset p && Equals(p);
@@ -278,6 +292,10 @@ public sealed class SpacePreset : IEquatable<SpacePreset>
         if (OffsetPitchDeg is double pitch) entries.Add(("offsetPitchDeg", x => x.WriteNumberValue(pitch)));
         if (ScreenYawDeg is List<double> yaws) entries.Add(("screenYawDeg", x => SpaceSettingsJson.WriteDoubles(x, yaws)));
         if (ScreenPitchDeg is List<double> pitches) entries.Add(("screenPitchDeg", x => SpaceSettingsJson.WriteDoubles(x, pitches)));
+        if (SteadyZoom is double zoom) entries.Add(("steadyZoom", x => x.WriteNumberValue(zoom)));
+        if (SteadyGapDeg is double gap) entries.Add(("steadyGapDeg", x => x.WriteNumberValue(gap)));
+        if (SteadyBigger is int bigger) entries.Add(("steadyBigger", x => x.WriteNumberValue(bigger)));
+        if (SteadyOtherShare is double share) entries.Add(("steadyOtherShare", x => x.WriteNumberValue(share)));
         SpaceSettingsJson.WriteObject(w, entries, sorted);
     }
 
@@ -297,7 +315,13 @@ public sealed class SpacePreset : IEquatable<SpacePreset>
         double? offsetPitchDeg = SpaceSettingsJson.Has(o, "offsetPitchDeg", out JsonElement b) ? SpaceSettingsJson.Double(b) : null;
         List<double>? screenYawDeg = SpaceSettingsJson.Has(o, "screenYawDeg", out JsonElement c) ? SpaceSettingsJson.Doubles(c) : null;
         List<double>? screenPitchDeg = SpaceSettingsJson.Has(o, "screenPitchDeg", out JsonElement d) ? SpaceSettingsJson.Doubles(d) : null;
-        return new SpacePreset(id, name, layout, widthDeg, distance, curve, offsetYawDeg, offsetPitchDeg, screenYawDeg, screenPitchDeg);
+        return new SpacePreset(id, name, layout, widthDeg, distance, curve, offsetYawDeg, offsetPitchDeg, screenYawDeg, screenPitchDeg)
+        {
+            SteadyZoom = SpaceSettingsJson.Has(o, "steadyZoom", out JsonElement e) ? SpaceSettingsJson.Double(e) : null,
+            SteadyGapDeg = SpaceSettingsJson.Has(o, "steadyGapDeg", out JsonElement f) ? SpaceSettingsJson.Double(f) : null,
+            SteadyBigger = SpaceSettingsJson.Has(o, "steadyBigger", out JsonElement g) ? SpaceSettingsJson.Int(g) : null,
+            SteadyOtherShare = SpaceSettingsJson.Has(o, "steadyOtherShare", out JsonElement h) ? SpaceSettingsJson.Double(h) : null,
+        };
     }
 }
 
@@ -521,9 +545,17 @@ public sealed class SpaceSettings : IEquatable<SpaceSettings>
     private static double Held(double value, (double LowerBound, double UpperBound) range) =>
         HeadMath.Min(HeadMath.Max(value, range.LowerBound), range.UpperBound);
 
-    /// <summary>The Space is as this saved arrangement has it.</summary>
-    public bool Matches(SpacePreset p)
+    /// <summary>The Space is as this saved arrangement has it. In Steady mode ([steady]) only Steady mode's row
+    /// counts, and an arrangement saved without it never matches.</summary>
+    public bool Matches(SpacePreset p, bool steady = false)
     {
+        if (steady)
+        {
+            return p.SteadyZoom is double z && Math.Abs(z - SteadyZoom) < 0.001
+                && Math.Abs((p.SteadyGapDeg ?? SteadyGapDeg) - SteadyGapDeg) < 0.001
+                && (p.SteadyBigger ?? SteadyBigger) == SteadyBigger
+                && (SteadyBigger == 0 || Math.Abs((p.SteadyOtherShare ?? SteadyOtherShare) - SteadyOtherShare) < 0.001);
+        }
         bool sameSize = Math.Abs(p.WidthDeg - WidthDeg) < 0.01 && Math.Abs(p.Distance - Distance) < 0.001;
         bool sameShape = Math.Abs(p.Curve - Curve) < 0.001 && p.Layout == Layout;
         bool samePlace = Math.Abs((p.OffsetYawDeg ?? 0) - OffsetYawDeg) < 0.01
@@ -571,6 +603,10 @@ public sealed class SpaceSettings : IEquatable<SpaceSettings>
         OffsetPitchDeg = p.OffsetPitchDeg ?? 0;
         ScreenYawDeg = p.ScreenYawDeg != null ? new List<double>(p.ScreenYawDeg) : new List<double>();
         ScreenPitchDeg = p.ScreenPitchDeg != null ? new List<double>(p.ScreenPitchDeg) : new List<double>();
+        if (p.SteadyZoom is double zoom) SteadyZoom = zoom;
+        if (p.SteadyGapDeg is double gap) SteadyGapDeg = gap;
+        if (p.SteadyBigger is int bigger) SteadyBigger = bigger;
+        if (p.SteadyOtherShare is double share) SteadyOtherShare = share;
         Assign(Clamped);
     }
 
@@ -588,7 +624,10 @@ public sealed class SpaceSettings : IEquatable<SpaceSettings>
         Presets.Add(new SpacePreset(
             name: name, layout: Layout, widthDeg: WidthDeg, distance: Distance, curve: Curve,
             offsetYawDeg: OffsetYawDeg, offsetPitchDeg: OffsetPitchDeg,
-            screenYawDeg: moved ? ScreenYawDeg : null, screenPitchDeg: moved ? ScreenPitchDeg : null));
+            screenYawDeg: moved ? ScreenYawDeg : null, screenPitchDeg: moved ? ScreenPitchDeg : null)
+        {
+            SteadyZoom = SteadyZoom, SteadyGapDeg = SteadyGapDeg, SteadyBigger = SteadyBigger, SteadyOtherShare = SteadyOtherShare,
+        });
         return name;
     }
 

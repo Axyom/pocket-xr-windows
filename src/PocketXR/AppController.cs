@@ -1351,7 +1351,7 @@ public sealed class AppController : IAppActions, IHandsHost, IDisposable
 
     /// <summary>
     /// The next saved arrangement (Ctrl+Alt+Home), in the order they were saved, after the one in use now; its name
-    /// shows in the glasses. Saved arrangements place the floating screens, so they wait while Steady mode is on.
+    /// shows in the glasses. In Steady mode it puts Steady mode's row as saved (size, gap, bigger screen).
     /// </summary>
     private void NextArrangement()
     {
@@ -1361,12 +1361,8 @@ public sealed class AppController : IAppActions, IHandsHost, IDisposable
             ShowNote("No saved arrangements yet", "Save one from the control panel's Arrangement button or in Settings, Space.", 5);
             return;
         }
-        if (State.Steady)
-        {
-            ShowNote("Steady mode is on", "Saved arrangements work with Steady mode off.", 4);
-            return;
-        }
-        int now = saved.FindIndex(p => Store.S.Matches(p));
+        bool steady = State.Steady;
+        int now = saved.FindIndex(p => Store.S.Matches(p, steady));
         int next = (now + 1) % saved.Count;
         SpacePreset preset = saved[next].Copy();
         Store.Update(s => s.Apply(preset));

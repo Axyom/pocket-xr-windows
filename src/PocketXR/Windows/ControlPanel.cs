@@ -779,6 +779,7 @@ public static class ControlPanel
                     TextBlock words = Kit.Small("In Steady mode the glasses show your screens side by side on one flat picture. Change their size and the gap between them here. Turn Steady mode off for layouts, distance and curve.");
                     words.Margin = new Thickness(16, 10, 16, 2);
                     holder.Children.Add(words);
+                    holder.Children.Add(Arrangements(store, actions, inner, true));
                     holder.Children.Add(Slider(inner, "Size", () => store.S.SteadyZoom, v => store.Update(s => s.SteadyZoom = v),
                         SpaceSettings.SteadyZoomRange, 0.05, SettingsFormat.Percent));
                     holder.Children.Add(Slider(inner, "Gap", () => store.S.SteadyGapDeg, v => store.Update(s => s.SteadyGapDeg = v),
@@ -798,7 +799,7 @@ public static class ControlPanel
                 }
                 else
                 {
-                    holder.Children.Add(Arrangements(store, actions, inner));
+                    holder.Children.Add(Arrangements(store, actions, inner, false));
                     holder.Children.Add(Kit.Divider());
                     IReadOnlyList<ArrangeLayout> choices = SpaceLayout.Choices(count);
                     var layout = new Segmented(inner, "Layout", choices.Select(c => SpaceLayout.Title(c, count)).ToList(),
@@ -860,7 +861,7 @@ public static class ControlPanel
     }
 
     /// <summary>The "Arrangement" row: the saved arrangement that is on now, and a list to pick, save or remove one.</summary>
-    private static FrameworkElement Arrangements(SettingsStore store, IAppActions actions, Binder binder)
+    private static FrameworkElement Arrangements(SettingsStore store, IAppActions actions, Binder binder, bool steady)
     {
         TextBlock name = Kit.Line("Arrangement");
         name.VerticalAlignment = VerticalAlignment.Center;
@@ -872,7 +873,7 @@ public static class ControlPanel
         };
         picker.Click += () =>
         {
-            popup.Child = ArrangementList(store, actions, () => popup.IsOpen = false);
+            popup.Child = ArrangementList(store, actions, () => popup.IsOpen = false, steady);
             popup.IsOpen = true;
         };
         var row = new DockPanel { Height = 40, Margin = new Thickness(16, 0, 16, 0) };
@@ -881,15 +882,15 @@ public static class ControlPanel
         row.Children.Add(name);
         binder.Add(() =>
         {
-            SpacePreset? current = store.S.Presets.FirstOrDefault(p => store.S.Matches(p));
+            SpacePreset? current = store.S.Presets.FirstOrDefault(p => store.S.Matches(p, steady));
             picker.SetTitle(current?.Name ?? (store.S.Presets.Count == 0 ? "Save or load" : "Not saved"));
-            if (popup.IsOpen) popup.Child = ArrangementList(store, actions, () => popup.IsOpen = false);
+            if (popup.IsOpen) popup.Child = ArrangementList(store, actions, () => popup.IsOpen = false, steady);
         });
         return row;
     }
 
     /// <summary>The list under the Arrangement button.</summary>
-    public static FrameworkElement ArrangementList(SettingsStore store, IAppActions actions, Action close)
+    public static FrameworkElement ArrangementList(SettingsStore store, IAppActions actions, Action close, bool steady = false)
     {
         var list = new StackPanel { Width = 234 };
         IReadOnlyList<SpacePreset> saved = store.S.Presets;
@@ -906,7 +907,7 @@ public static class ControlPanel
             var bin = new IconButton(Glyph.Delete, $"Remove {p.Name}", () => store.Update(s => s.Presets.RemoveAll(x => x.Id == preset.Id)));
             DockPanel.SetDock(bin, Dock.Right);
             line.Children.Add(bin);
-            line.Children.Add(new ListRow(p.Name, store.S.Matches(p) ? Glyph.Check : null, false, () =>
+            line.Children.Add(new ListRow(p.Name, store.S.Matches(p, steady) ? Glyph.Check : null, false, () =>
             {
                 store.Update(s => s.Apply(preset));
                 close();
