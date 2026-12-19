@@ -34,6 +34,7 @@ public sealed class AppController : IAppActions, IHandsHost, IDisposable
     private LauncherController? launcher;
     private PocketMode? pocket;
     private ControllerInput? controllerInput;
+    private GlassesGuard? glassesGuard;
     private SpaceGrab? grab;
     private EdgeHint? edgeHint;
     /// <summary>A short note in the glasses: a break reminder, or the saved arrangement a shortcut put.</summary>
@@ -178,6 +179,10 @@ public sealed class AppController : IAppActions, IHandsHost, IDisposable
         State.ControllerAvailable = true; // written and checked by arithmetic; not yet tried with a real controller
         controllerInput = new ControllerInput(Store, State, this);
         controllerInput.Start();
+        // The glasses' own display kept clear of app windows and the pointer while floating screens are drawn on it.
+        glassesGuard = new GlassesGuard(() =>
+            !quitting && standIn == null && picture != null && floating.Count > 0 && mirrored == null ? glassesDisplay : null);
+        glassesGuard.Start();
         grab = new SpaceGrab(() => Store.S.GrabKeys && floating.Count > 0 && !quitting,
             (yaw, pitch) => MoveSpace(yaw, pitch, save: false), () => Store.SaveNow());
         // Someone who used the PC helper as its own program: the app takes its jobs over, once, with the switch on.
@@ -2008,6 +2013,7 @@ public sealed class AppController : IAppActions, IHandsHost, IDisposable
         note?.Close();
         grab?.Stop();
         controllerInput?.Stop();
+        glassesGuard?.Stop();
         launcher?.Close();
         trayMenu?.Close();
         State.StatusLine = "Putting the glasses back…";
